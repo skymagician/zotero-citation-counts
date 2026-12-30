@@ -4,6 +4,8 @@ set -eu
 cd "$(dirname "$0")/../.."
 app=/Applications/Zotero.app/Contents/MacOS/zotero
 test -x "$app"
+locale=zh-CN
+if [ "${CCP_LAYOUT_ONLY:-}" = 1 ]; then locale=en-US; fi
 P=$(mktemp -d /tmp/citation-plus.XXXXXX)
 echo "Test directory $P"
 mkdir -p "$P/profile/extensions" "$P/data" "$P/driver"
@@ -18,7 +20,8 @@ app.id='driver@ccp.test';
 manifest.name='Integration Driver';
 writeFileSync(p+'/driver/manifest.json',JSON.stringify(manifest));
 const driver=readFileSync('tests/zotero/driver.js','utf8').replace('REPLACE_TMP',p);
-writeFileSync(p+'/driver/bootstrap.js',driver);
+const extra=process.env.CCP_LAYOUT_ONLY==='1' ? readFileSync('tests/zotero/columns.js','utf8') : '';
+writeFileSync(p+'/driver/bootstrap.js',driver+'\n'+extra);
 writeFileSync(p+'/profile/extensions/'+app.id,p+'/driver');
 NODE
 cat > "$P/profile/user.js" <<EOF
@@ -34,7 +37,7 @@ user_pref("extensions.zoteroOpenOfficeIntegration.skipInstallation", true);
 user_pref("extensions.autoDisableScopes", 0);
 user_pref("extensions.update.enabled", false);
 user_pref("extensions.startupScanScopes", 15);
-user_pref("intl.locale.requested", "zh-CN");
+user_pref("intl.locale.requested", "$locale");
 EOF
 "$app" -no-remote -profile "$P/profile" -datadir "$P/data" -skip-bundled-files -skip-feed-updates -debug-text > "$P/log" 2>&1 &
 pid=$!
@@ -52,9 +55,20 @@ node --input-type=module - "$P" <<'NODE'
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const r=JSON.parse(readFileSync(process.argv[2]+'/out'));
-console.log(r);
+console.log(JSON.stringify(r.layout || r,null,2));
 assert.equal(r.error,undefined);
 assert.equal(r.columns.length,6);
+if (process.env.CCP_LAYOUT_ONLY==='1') {
+  for (const [name, state] of Object.entries(r.layout)) {
+    assert.equal(state.cells,state.labels.length);
+    assert.equal(new Set(state.labels.filter(Boolean)).size,state.labels.filter(Boolean).length);
+    assert.ok(state.offset<1 && state.delta<1 && state.textOffset<1);
+    assert.equal(state.width,['resized','unrelated'].includes(name) ? 100 : 88);
+  }
+  assert.equal(r.layout.after.labels.filter(s=>s==='Cited by').length,1);
+  assert.ok(!r.layout.after.labels.includes('Citations'));
+  process.exit(0);
+}
 assert.equal(r.paneTest[0],'CNKI');
 assert.ok(r.paneTest[1] && r.paneTest[2]);
 assert.equal(r.label,'更新被引次数');

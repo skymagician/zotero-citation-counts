@@ -5,7 +5,8 @@ import { uniqueMatch } from './core/matcher.ts';
 import { network, parse } from './core/network.ts';
 import { lookup, validSource } from './core/query.ts';
 import type { Settings, Mode } from './core/query.ts';
-import { readCount, writeCounts } from './storage/extra.ts';
+import { citationColumns } from './ui/columns.ts';
+import { writeCounts } from './storage/extra.ts';
 import { cnkiTable } from './storage/import.ts';
 import { searchURL, parseCNKI } from './providers/cnki.ts';
 import { choose, day, explain, migrateSelected, notify, preview, save, tr } from './ui/dialogs.ts';
@@ -232,34 +233,8 @@ function registerMenu(id: string) {
 }
 
 function registerColumns(id: string) {
-  for (const source of [undefined, ...sources] as (Source | undefined)[]) {
-    const key = Zotero.ItemTreeManager.registerColumn({
-      pluginID: id,
-      dataKey: 'ccp' + (source || 'total').replace(/\W/g, ''),
-      label: source
-        ? source === 'CNKI'
-          ? tr('知网被引', 'CNKI')
-          : source
-        : tr('被引次数', 'Citations'),
-      sortReverse: true,
-      flex: 1,
-      minWidth: 42,
-      hidden: !!source,
-      columnPickerSubMenu: !!source,
-      zoteroPersist: ['width', 'hidden', 'sortDirection'],
-      dataProvider: (item: Item) => {
-        const value = readCount(item.getField('extra') || '', source);
-        return value === undefined ? '' : String(value).padStart(16, '0');
-      },
-      renderCell: (_: number, data: string, column: any, _first: boolean, doc: Document) => {
-        const span = doc.createElementNS('http://www.w3.org/1999/xhtml', 'span');
-        span.className = 'cell ' + column.className;
-        span.style.fontVariantNumeric = 'tabular-nums';
-        span.style.textAlign = 'right';
-        span.textContent = data ? String(Number(data)) : '';
-        return span;
-      },
-    });
+  for (const options of citationColumns(id, Zotero.locale)) {
+    const key = Zotero.ItemTreeManager.registerColumn(options);
     if (!key) throw Error('Column registration failed');
     columnKeys.push(key);
   }

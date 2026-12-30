@@ -1,12 +1,12 @@
 # Citation Counts Plus · 被引次数 Plus
 
-Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.1.0 本地测试版，已用 macOS 上的 Zotero 11.0.1 Beta 中文界面实测。Zotero 10 及其他操作系统尚未实机验证。
+Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.1.1 本地测试版，已用 macOS 上的 Zotero 11.0.1 Beta 中文界面实测。Zotero 10 及其他操作系统尚未实机验证。
 
 ## 安装和第一次使用
 
-1. 在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」，选择 `citation-counts-plus-0.1.0.xpi`。
+1. 在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」，选择 `citation-counts-plus-0.1.1.xpi`。
 2. 如果还在使用原版，建议先关闭原版的自动更新或停用原版，避免两个插件同时更新 Extra。新插件有独立的 ID、偏好设置和列表列。
-3. 选中一本有 ISBN 的书或有 DOI 的论文，右键选「更新被引次数 → 智能更新」。在列表表头的右键菜单中可以打开「被引次数」及各来源的独立列。空白表示未知，数字 0 表示数据库明确返回零。
+3. 选中一本有 ISBN 的书或有 DOI 的论文，右键选「更新被引次数 → 智能更新」。在列表表头的右键菜单中可以打开「被引次数」（英文界面为 Cited by）及各来源的独立列。空白表示未知，数字 0 表示数据库明确返回零。
 4. 「设置 → 被引次数 Plus」可调整首选来源、题名检索、多来源、历史与自动更新。默认关闭新条目自动查询和定期更新。
 
 测试版暂无发布服务器。Zotero 要求清单中提供更新地址，开发版使用保留的 `.invalid` 域名，不能在线更新。新版本须从文件安装。公开发布前请配置项目自己的 HTTPS 更新地址和对应的更新清单。
