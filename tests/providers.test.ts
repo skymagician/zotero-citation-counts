@@ -60,6 +60,25 @@ test('OpenAlex uses the DOI of the verified book and preserves true zeros', asyn
   assert.match(calls[0], /filter=isbn:9780387848587/);
   assert.ok(calls[1].includes(encodeURIComponent(DOI) + '?'));
 });
+test('an OpenAlex result with a null DOI still requires a unique bibliographic match', async () => {
+  const row = {
+    type: 'article',
+    display_name: journal.title,
+    doi: null,
+    cited_by_count: 12,
+    authorships: [{ author: { display_name: journal.author } }],
+    publication_year: 2022,
+  };
+  const unrelated = { ...row, display_name: '文献计量研究', cited_by_count: 300 };
+  const ctx = context(async () => JSON.stringify({ results: [unrelated, row] }));
+  ctx.shareChinese = true;
+  ctx.enabled = ['OpenAlex'];
+  const r = await lookup(journal, 'smart', ctx, now, active);
+  assert.deepEqual(r.entries, [{ source: 'OpenAlex', count: 12, date: now }]);
+  assert.deepEqual(r.issues, []);
+  const other = await lookup({ ...journal, year: '2017' }, 'smart', ctx, now, active);
+  assert.deepEqual(other.entries, []);
+});
 test('ambiguous candidates never update a batch, disabled fallback sends no titles', async () => {
   const row = {
     type: 'article',

@@ -66,7 +66,8 @@ export function normalize(text = '') {
     .replace(/<[^>]+>/g, '')
     .replace(/[^\p{L}\p{N}]/gu, '');
 }
-export function cleanDOI(text = ''): string {
+export function cleanDOI(text?: unknown): string {
+  if (typeof text !== 'string') return '';
   const s = text.trim().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, '');
   return /^10\.\d{4,9}\/\S+$/i.test(s) ? s.toLowerCase() : '';
 }
