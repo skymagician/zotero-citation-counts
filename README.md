@@ -1,46 +1,88 @@
-# Zotero Citation Counts Manager
+# Citation Counts Plus · 被引次数 Plus
 
-- [GitHub](https://github.com/tangzhao20/zotero-citation-counts): Source code repository
+Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.1.0 本地测试版，已用 macOS 上的 Zotero 11.0.1 Beta 中文界面实测。Zotero 10 及其他操作系统尚未实机验证。
 
-This is a plugin for [Zotero](https://www.zotero.org), a research source management tool. This plugin can auto-fetch citation counts for journal articles using various APIs, including [Crossref](https://www.crossref.org), [INSPIRE-HEP](https://inspirehep.net), [Semantic Scholar](https://www.semanticscholar.org), and [OpenAlex](https://openalex.org).
+## 安装和第一次使用
 
-[Google Scholar](https://scholar.google.com) is not supported because automated access is against its terms of service.
+1. 在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」，选择 `citation-counts-plus-0.1.0.xpi`。
+2. 如果还在使用原版，建议先关闭原版的自动更新或停用原版，避免两个插件同时更新 Extra。新插件有独立的 ID、偏好设置和列表列。
+3. 选中一本有 ISBN 的书或有 DOI 的论文，右键选「更新被引次数 → 智能更新」。在列表表头的右键菜单中可以打开「被引次数」及各来源的独立列。空白表示未知，数字 0 表示数据库明确返回零。
+4. 「设置 → 被引次数 Plus」可调整首选来源、题名检索、多来源、历史与自动更新。默认关闭新条目自动查询和定期更新。
 
-If you have any bugs, questions, or feature requests, please [open an issue](https://github.com/tangzhao20/zotero-citation-counts/issues) in the GitHub repository.
+测试版暂无发布服务器。Zotero 要求清单中提供更新地址，开发版使用保留的 `.invalid` 域名，不能在线更新。新版本须从文件安装。公开发布前请配置项目自己的 HTTPS 更新地址和对应的更新清单。
 
-## Compatibility
+## 中文文献与知网
 
-The plugin is compatible with **Zotero 8+**. Tested up to **Zotero 10**.
+- 已有的 `CNKICite: 123` 可以直接显示，无需联网。插件会识别 `dbcode`、`dbname`、`filename`、知网详情页地址和知网 DOI。缺少链接时，可按题名打开知网检索。
+- 在有访问权限的网络环境下，选「中国知网 CNKI」尝试刷新。插件仅读取页面上能识别的被引字段。知网要求登录或验证时会停止该来源的本批请求。**本次实测遇到知网登录页，尚未验证登录后直接刷新成功。** 页面解析通过了模拟详情页和结果列表测试。
+- 单条查询时可用「打开知网页面…」。在 Zotero 打开的窗口内完成登录或验证，找到正确文献。保持窗口打开，回到原条目选择「读取已打开的知网页面…」，核对候选项后输入序号。如页面布局不受支持，可用「录入知网被引次数…」输入已核对的数字。
+- 中文图书可以通过「打开知网页面…」访问[中国图书引证统计分析数据库](https://cbad.cnki.net/)。该服务需要相应访问权限。首版支持表格导入和手动录入，不提供该库的后台批量在线采集。也可明确指定 Crossref 或 OpenAlex 查询被收录的中文书。
+- 默认中文条目在智能更新时只查知网。选择国际首选来源或勾选允许其他国际数据库后，相关题名和标识符可能发往这些来源。手动指定某数据库会直接使用该来源。
 
-Please [open an issue](https://github.com/tangzhao20/zotero-citation-counts/issues) if it breaks on newer versions.
+### 从表格批量导入
 
-## Features
+从有权限访问的知网结果或导出的表格中，复制**包含表头**的单元格。回到 Zotero 选中对应条目，右键选「更新被引次数 → 导入剪贴板中的知网表格…」。插件仅在执行此命令时读取剪贴板。核对预览后确认。以下是支持的示例，内容为模拟数据。
 
-- Autoretrieve citation counts when a new item is added to your Zotero library.
-- Retrieve citation counts manually by right-clicking on one or more items in your Zotero library.
-- Works with the following APIs: [Crossref](https://www.crossref.org), [INSPIRE-HEP](https://inspirehep.net), [Semantic Scholar](https://www.semanticscholar.org), and [OpenAlex](https://openalex.org).
-- The plugin registers a custom column ("Citations") in your Zotero library so that items can be ordered by citation count.
-- Progress window status reporting with a progress counter for batch updates and detailed error messages for single items.
-- Built-in per-API rate limiting and exponential backoff retries.
-- Localized with Fluent for English and Chinese.
-- Optionally search Crossref or OpenAlex by title if an item lacks a DOI.
-- Optionally configure API keys for Semantic Scholar and OpenAlex for higher rate limits and better stability.
-- Optionally keep citation count history in the Extra field.
+```text
+题名	作者	年份	被引次数
+城市空间研究	王明	2022	35
+```
 
-## Acknowledgements
+```text
+书名	ISBN	总被引频次
+示例书名	9780306406157	128
+```
 
-This plugin is a refactored and enhanced version of [FrLars21's Zotero Citation Counts Manager](https://github.com/FrLars21/ZoteroCitationCountsManager), which in turn was based on [Erik Schnetter's Zotero Citations Counts Manager](https://github.com/eschnett/zotero-citationcounts). Code for that extension was based on [Zotero DOI Manager](https://github.com/bwiernik/zotero-shortdoi), which is based in part on [Zotero Google Scholar Citations](https://github.com/beloglazov/zotero-scholar-citations) by Anton Beloglazov.  
-Boilerplate for this plugin was based on Zotero's sample plugin for v7 [Make-It-Red](https://github.com/zotero/make-it-red).  
+支持 Excel 等应用复制的制表符文本及带表头的 CSV 文本。可通过 DOI、图书 ISBN 或题名加第一作者和年份匹配。仅处理选中的可编辑条目，不会新建文献。整书表格不会写入书章。重复匹配、无法识别的数字、缺少必要信息的行会跳过。导入日期代表本次录入时间。
 
-## Installation
+## 匹配及来源
 
-- Download the `zotero-citation-counts-v<version>.xpi` file from [the latest release](https://github.com/tangzhao20/zotero-citation-counts/releases/latest)
-- Run **Zotero**
-- Go to **Tools** -> **Plugins**
-- Click the **gear icon** ⚙️ in the top right corner
-- Select **Install Plugin From File...**
-- Locate and select the downloaded `.xpi` file
+| 条目 | 检索方式 |
+| --- | --- |
+| 图书 | DOI、ISBN、题名和作者等。ISBN-10 会校验并转为 ISBN-13 |
+| 书章 | 独立章节 DOI，或同一 ISBN 下核对章节题名、作者和所属书名 |
+| 期刊论文、会议论文、学位论文、预印本、报告 | 按来源使用 DOI、arXiv ID、知网标识符，或题名结合作者及年份等信息 |
 
-## License
+智能更新依次尝试已启用的适用来源，遇到可信结果即停止。多来源更新保留各来源结果，首个可靠结果作为主列值。各数据库收录范围不同，计数不会相加。手动指定某来源更新也会更新主列。单条可使用「手动匹配文献…」核对候选，自动任务和批量更新会跳过不确定的匹配。
 
-Distributed under the Mozilla Public License (MPL) Version 2.0.
+OpenAlex 可以使用启用的 Crossref 将 ISBN 解析为经核对的 DOI。Crossref 每个 ISBN 最多查前 100 条，每个条目最多尝试 3 个 ISBN。检索到同一 ISBN 下的多个章节时，不会将第一条当作整书。Semantic Scholar 和 INSPIRE-HEP 主要处理带 DOI 或 arXiv 编号的论文。数据库无收录时无法保证获取计数。
+
+## Extra 及旧格式
+
+每个键单独一行，按 [Zotero Extra 的冒号惯例](https://www.zotero.org/support/kb/item_types_and_fields#citing_fields_from_extra)保存。以下为插件自定义字段示例，不属于官方定义的 CSL 变量。
+
+```text
+Citation Count: 128
+Citation Source: OpenAlex
+Citation Updated: 2026-12-30
+OpenAlex Citations: 128
+OpenAlex Citations Updated: 2026-12-30
+CNKICite: 35
+CNKI Citations Updated: 2026-12-29
+```
+
+插件管理以上通用键、各来源的 `<来源> Citations`、`<来源> Citations Updated` 以及 `Citation History`。知网计数沿用中文翻译器的 `CNKICite`。请避免把这些键另作他用。其他字段、普通备注、重复的 CSL 作者键会保留。查询失败不会清空原值。
+
+原版 `128 citations (OpenAlex/DOI) [2026-12-30]` 等可识别的计数仍能显示。选中条目，右键选择「预览并迁移旧格式…」。同一来源保留最新一条，旧值移入历史。迁移前的 Extra 以明文保存在 Zotero 本机配置目录的 `citation-counts-plus` 子目录，每条保留最近一次迁移备份。要撤销，选中对应条目并选择「从迁移备份恢复…」。若迁移后 Extra 已改动，恢复操作会跳过该条目，避免覆盖后续编辑。备份不包含一般查询或导入前的记录。
+
+## 自动任务和隐私
+
+新增条目和定期任务仅处理个人库。定期任务在插件启动时及之后每天检查设置的间隔，只更新已有 `Citation Updated` 且到期的条目。手动操作也可处理具有编辑权限的群组条目，保存的 Extra 将遵循 Zotero 原有同步设置。
+
+请求按数据库限速，遇到登录要求或限额会暂停该来源。仅在当前批次内缓存部分 API 响应。检索会发送必要的文献标识、链接或题名，不上传附件或完整 Extra。选填的 API Key 保存在本地偏好中，未加密。知网页面使用 Zotero 自己的浏览器会话，插件不保存密码或复制外部浏览器 Cookie。
+
+## 开发与验证
+
+使用 Node.js 22.18+、npm 和系统 zip，在源码目录执行以下命令。
+
+```sh
+npm ci
+npm test
+npm run build
+```
+
+安装包在 `dist/`。`npm run smoke` 会用公开的整书与章节样例在线测试 Crossref 和 OpenAlex。macOS 上可运行 `npm run test:zotero`，在独立临时配置和数据目录中打开 Zotero，测试 XPI、中文设置页、菜单、计数列、ISBN 查询及知网访问受限时的数据保留。该测试需要联网和桌面环境，目录会打印到终端以便排查。
+
+## 来源与许可
+
+从上游提交 `28b2e05` 派生，保留上游图标、原始说明和致谢，重构为独立 TypeScript 模块。参见 [上游说明](UPSTREAM.md) 和 [MPL-2.0](LICENSE)。此本地版本与同名的 `-source.zip` 源码包一起提供。中文翻译器字段参考 [CNKI.js](https://github.com/l0o0/translators_CN/blob/master/CNKI.js)，未打包第三方翻译器代码。

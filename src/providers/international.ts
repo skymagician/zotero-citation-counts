@@ -1,0 +1,197 @@
+import { cleanDOI, isbnList, numberValue } from '../core/model.ts';
+import type { Candidate, Kind, Lookup, Work, Source } from '../core/model.ts';
+import { uniqueMatch } from '../core/matcher.ts';
+
+const types: Record<string, Kind> = {
+  book: 'book',
+  monograph: 'book',
+  'edited-book': 'book',
+  'reference-book': 'book',
+  'book-chapter': 'bookSection',
+  'book-part': 'bookSection',
+  'book-section': 'bookSection',
+  'journal-article': 'journalArticle',
+  article: 'journalArticle',
+  'conference-paper': 'conferencePaper',
+  'proceedings-article': 'conferencePaper',
+  dissertation: 'thesis',
+  report: 'report',
+  'posted-content': 'preprint',
+  preprint: 'preprint',
+};
+const crossURL = 'https://api.crossref.org/works';
+const alexURL = 'https://api.openalex.org/works';
+const alexFields =
+  'id,doi,display_name,type,publication_year,authorships,primary_location,cited_by_count';
+const crossFields =
+  'title,author,editor,publisher,published,DOI,is-referenced-by-count,type,ISBN,container-title';
+const enc = encodeURIComponent;
+const year = (value: unknown) => String(value || '').match(/^\d{4}/)?.[0];
+// Normalize at the provider boundary; an absent metric must never become zero.
+export function fromCrossref(row: any): Candidate[] {
+  const count = numberValue(row?.['is-referenced-by-count']);
+  if (count === undefined || !row?.title?.[0]) return [];
+  return [
+    {
+      source: 'Crossref',
+      title: row.title[0],
+      count,
+      doi: cleanDOI(row.DOI),
+      type: types[row.type] || 'other',
+      venue: row['container-title']?.at(-1) || row.publisher,
+      year: year(row.published?.['date-parts']?.[0]?.[0]),
+      author: (row.author?.[0] || row.editor?.[0])?.family,
+      edition: String(row['edition-number'] || ''),
+      isbns: isbnList((row.ISBN || []).join(';')),
+    },
+  ];
+}
+export function fromAlex(row: any): Candidate[] {
+  const count = numberValue(row?.cited_by_count);
+  if (count === undefined || !row?.display_name) return [];
+  const name = row.authorships?.[0]?.author?.display_name || '';
+  return [
+    {
+      source: 'OpenAlex',
+      title: row.display_name,
+      count,
+      doi: cleanDOI(row.doi),
+      id: row.id,
+      type: types[row.type] || 'other',
+      venue:
+        row.primary_location?.source?.type === 'book series'
+          ? ''
+          : row.primary_location?.source?.display_name,
+      year: year(row.publication_year),
+      author: name.trim().split(/\s+/).at(-1),
+    },
+  ];
+}
+async function json(ctx: Lookup, source: Source, url: string, headers?: Record<string, string>) {
+  const data = await ctx.get(source, url, headers);
+  if (!data) return;
+  try {
+    return JSON.parse(data);
+  } catch {
+    throw Error('response');
+  }
+}
+async function isbnMatches(w: Work, ctx: Lookup): Promise<Candidate[]> {
+  const results = new Map<string, Candidate>();
+  for (const isbn of w.isbns.slice(0, 3)) {
+    const url = crossURL + '?filter=isbn:' + isbn + '&rows=100&select=' + crossFields;
+    const data = await json(ctx, 'Crossref', url);
+    for (const row of data?.message?.items || []) {
+      for (const c of fromCrossref(row)) {
+        if (c.type === w.type && c.isbns?.includes(isbn) && c.doi) results.set(c.doi, c);
+      }
+    }
+  }
+  return [...results.values()];
+}
+export async function crossref(w: Work, ctx: Lookup): Promise<Candidate[]> {
+  if (w.doi) {
+    const data = await json(ctx, 'Crossref', crossURL + '/' + enc(w.doi));
+    if (data) return fromCrossref(data.message);
+  }
+  if (w.isbns.length && ['book', 'bookSection'].includes(w.type)) {
+    const results = await isbnMatches(w, ctx);
+    if (results.length) return results;
+  }
+  if (!w.title || !ctx.title) return [];
+  const data = await json(
+    ctx,
+    'Crossref',
+    crossURL + '?query.title=' + enc(w.title) + '&rows=8&select=' + crossFields
+  );
+  return (data?.message?.items || []).flatMap(fromCrossref);
+}
+export async function openalex(w: Work, ctx: Lookup, useCrossref = true): Promise<Candidate[]> {
+  const headers = ctx.openalexKey ? { Authorization: 'Bearer ' + ctx.openalexKey } : undefined;
+  // Resolve an ISBN to one verified DOI first. An ISBN usually returns many chapters.
+  let bridge: Candidate | undefined;
+  if (useCrossref && !w.doi && w.isbns.length && ['book', 'bookSection'].includes(w.type)) {
+    try {
+      bridge = uniqueMatch(w, await isbnMatches(w, ctx));
+    } catch (error) {
+      // A separate Crossref failure should not disable OpenAlex title search.
+      if (!ctx.title || !w.title || (error as Error).message === 'cancel') throw error;
+    }
+  }
+  const doi = w.doi || bridge?.doi;
+  if (doi) {
+    const data = await json(
+      ctx,
+      'OpenAlex',
+      alexURL + '/doi:' + enc(doi) + '?select=' + alexFields,
+      headers
+    );
+    if (data)
+      return fromAlex(data).map((c) =>
+        bridge && c.doi === doi
+          ? {
+              ...c,
+              isbns: bridge.isbns,
+              venue: bridge.venue,
+              edition: bridge.edition,
+              author: bridge.author,
+              year: bridge.year,
+            }
+          : c
+      );
+  }
+  if (!w.title || !ctx.title) return [];
+  const url =
+    alexURL +
+    '?filter=title.search:' +
+    enc(w.title.replace(/[,:|+]/g, ' ')) +
+    '&per_page=8&select=' +
+    alexFields;
+  const data = await json(ctx, 'OpenAlex', url, headers);
+  return (data?.results || []).flatMap(fromAlex);
+}
+export async function byIdentifier(
+  w: Work,
+  ctx: Lookup,
+  source: 'Semantic Scholar' | 'INSPIRE-HEP'
+): Promise<Candidate[]> {
+  if (w.type === 'book' || w.type === 'bookSection') return [];
+  const semantic = source === 'Semantic Scholar';
+  for (const [kind, id] of [
+    ['doi', w.doi],
+    ['arxiv', w.arxiv],
+  ]) {
+    if (!id) continue;
+    const url = semantic
+      ? 'https://api.semanticscholar.org/graph/v1/paper/' +
+        kind.toUpperCase() +
+        ':' +
+        enc(id) +
+        '?fields=title,year,citationCount,externalIds'
+      : 'https://inspirehep.net/api/' + kind + '/' + enc(id);
+    const data = await json(
+      ctx,
+      source,
+      url,
+      semantic && ctx.semanticKey ? { 'x-api-key': ctx.semanticKey } : undefined
+    );
+    const count = numberValue(semantic ? data?.citationCount : data?.metadata?.citation_count);
+    if (count === undefined) continue;
+    const title = semantic ? data.title : data.metadata.titles?.[0]?.title;
+    const doi = cleanDOI(semantic ? data.externalIds?.DOI : data.metadata.dois?.[0]?.value);
+    if (doi && w.doi && doi !== w.doi) continue;
+    if (title)
+      return [
+        {
+          source,
+          title,
+          count,
+          doi: doi || w.doi,
+          id: kind + ':' + id,
+          year: year(data.year),
+          type: w.type,
+        },
+      ];
+  }
+  return [];
+}

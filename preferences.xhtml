@@ -1,70 +1,63 @@
-<linkset>
-  <html:link rel="localization" href="citation-counts.ftl" />
-</linkset>
-
-<vbox xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
-      xmlns:html="http://www.w3.org/1999/xhtml">
-
+<linkset><html:link rel="localization" href="citation-plus.ftl"/></linkset>
+<vbox xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul" xmlns:html="http://www.w3.org/1999/xhtml" style="max-width: 48em">
   <groupbox>
-    <label>
-      <html:h2 data-l10n-id="citationcounts-preferences-pane-autoretrieve-title"></html:h2>
-    </label>
-
-    <radiogroup id="citationcounts-preference-pane-autoretrieve-radiogroup"
-                preference="extensions.citationcounts.autoretrieve">
-      <radio value="none"
-             data-l10n-id="citationcounts-preferences-pane-autoretrieve-api-none" />
-
-      <radio value="crossref" label="Crossref" />
-
-      <radio value="inspire" label="INSPIRE-HEP" />
-
-      <radio value="semanticscholar" label="Semantic Scholar" />
-
-      <radio value="openalex" label="OpenAlex" />
-    </radiogroup>
-  </groupbox>
-
-  <groupbox>
-    <label>
-        <html:h2 data-l10n-id="citationcounts-preferences-pane-missing-doi-title"></html:h2>
-    </label>
-
-    <checkbox preference="extensions.citationcounts.useTitleFallback"
-          data-l10n-id="citationcounts-preferences-pane-missing-doi-strategy" />
-  </groupbox>
-
-  <groupbox>
-    <label>
-      <html:h2 data-l10n-id="citationcounts-preferences-pane-extra-title"></html:h2>
-    </label>
-
-    <checkbox preference="extensions.citationcounts.keepCitationHistory"
-              data-l10n-id="citationcounts-preferences-pane-keep-citation-history" />
-  </groupbox>
-
-  <groupbox>
-    <label>
-      <html:h2 data-l10n-id="citationcounts-preferences-pane-api-keys-title"></html:h2>
-    </label>
-    <description data-l10n-id="citationcounts-preferences-pane-api-keys-description" />
-
-    <hbox align="center" style="margin-top: 0.5em;">
-      <html:label for="citationcounts-semanticscholar-api-key"
-                  data-l10n-id="citationcounts-preferences-semanticscholar-api-key"></html:label>
-      <html:input id="citationcounts-semanticscholar-api-key" type="password" autocomplete="off"
-                  style="flex: 1; margin-inline-start: 0.5em;"
-                  preference="extensions.citationcounts.semanticScholarApiKey" />
+    <html:h2 data-l10n-id="ccp-sources"/>
+    <hbox align="center">
+      <label data-l10n-id="ccp-chinese" flex="1"/>
+      <menulist preference="extensions.citationplus.chinese">
+        <menupopup>
+          <menuitem label="CNKI" value="CNKI"/>
+          <menuitem label="OpenAlex" value="OpenAlex"/>
+          <menuitem label="Crossref" value="Crossref"/>
+        </menupopup>
+      </menulist>
     </hbox>
-
-    <hbox align="center" style="margin-top: 0.5em;">
-      <html:label for="citationcounts-openalex-api-key"
-                  data-l10n-id="citationcounts-preferences-openalex-api-key"></html:label>
-      <html:input id="citationcounts-openalex-api-key" type="password" autocomplete="off"
-                  style="flex: 1; margin-inline-start: 0.5em;"
-                  preference="extensions.citationcounts.openalexApiKey" />
+    <hbox align="center">
+      <label data-l10n-id="ccp-others" flex="1"/>
+      <menulist preference="extensions.citationplus.preferred">
+        <menupopup>
+          <menuitem label="OpenAlex" value="OpenAlex"/>
+          <menuitem label="Crossref" value="Crossref"/>
+          <menuitem label="Semantic Scholar" value="Semantic Scholar"/>
+          <menuitem label="INSPIRE-HEP" value="INSPIRE-HEP"/>
+        </menupopup>
+      </menulist>
     </hbox>
+    <description data-l10n-id="ccp-enabled"/>
+    <hbox>
+      <checkbox label="CNKI" preference="extensions.citationplus.cnki"/>
+      <checkbox label="OpenAlex" preference="extensions.citationplus.openalex"/>
+      <checkbox label="Crossref" preference="extensions.citationplus.crossref"/>
+    </hbox>
+    <hbox>
+      <checkbox label="Semantic Scholar" preference="extensions.citationplus.semantic"/>
+      <checkbox label="INSPIRE-HEP" preference="extensions.citationplus.inspire"/>
+    </hbox>
+    <checkbox preference="extensions.citationplus.title" data-l10n-id="ccp-title"/>
+    <checkbox preference="extensions.citationplus.shareChinese" data-l10n-id="ccp-share"/>
+    <description data-l10n-id="ccp-privacy"/>
   </groupbox>
-
+  <groupbox>
+    <html:h2 data-l10n-id="ccp-refresh"/>
+    <checkbox preference="extensions.citationplus.auto" data-l10n-id="ccp-auto"/>
+    <checkbox preference="extensions.citationplus.history" data-l10n-id="ccp-history"/>
+    <hbox align="center">
+      <label data-l10n-id="ccp-interval" flex="1"/>
+      <menulist preference="extensions.citationplus.interval">
+        <menupopup>
+          <menuitem data-l10n-id="ccp-off" value="0"/>
+          <menuitem data-l10n-id="ccp-week" value="7"/>
+          <menuitem data-l10n-id="ccp-month" value="30"/>
+          <menuitem data-l10n-id="ccp-quarter" value="90"/>
+        </menupopup>
+      </menulist>
+    </hbox>
+    <description data-l10n-id="ccp-scope"/>
+  </groupbox>
+  <groupbox>
+    <html:h2 data-l10n-id="ccp-keys"/>
+    <description data-l10n-id="ccp-key-note"/>
+    <hbox align="center"><html:label for="ccp-oa" style="width: 11em">OpenAlex</html:label><html:input type="password" autocomplete="off" id="ccp-oa" style="flex: 1" preference="extensions.citationplus.openalexKey"/></hbox>
+    <hbox align="center"><html:label for="ccp-ss" style="width: 11em">Semantic Scholar</html:label><html:input type="password" autocomplete="off" id="ccp-ss" style="flex: 1" preference="extensions.citationplus.semanticKey"/></hbox>
+  </groupbox>
 </vbox>
-

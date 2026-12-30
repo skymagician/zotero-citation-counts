@@ -1,0 +1,334 @@
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+import { sources, kinds, describe, keyValue, numberValue } from './core/model.ts';
+import type { Item, Source, Candidate } from './core/model.ts';
+import { uniqueMatch } from './core/matcher.ts';
+import { network, parse } from './core/network.ts';
+import { lookup, validSource } from './core/query.ts';
+import type { Settings, Mode } from './core/query.ts';
+import { readCount, writeCounts } from './storage/extra.ts';
+import { cnkiTable } from './storage/import.ts';
+import { searchURL, parseCNKI } from './providers/cnki.ts';
+import { choose, day, explain, migrateSelected, notify, preview, save, tr } from './ui/dialogs.ts';
+
+type Action = Mode | 'migrate' | 'restore' | 'import' | 'viewer' | 'page' | 'manual' | 'cancel';
+let running = false,
+  stopped = false,
+  cancel = false;
+let menuID: string, paneID: string, observer: string;
+let timer: ReturnType<typeof setInterval>, deferred: ReturnType<typeof setTimeout>;
+const columnKeys: string[] = [];
+let viewer: any;
+let viewerItem: number | undefined;
+const cancelled = () => stopped || cancel;
+const pref = (key: string) => Zotero.Prefs.get('extensions.citationplus.' + key, true);
+const valid = (item: Item) =>
+  item &&
+  item.isRegularItem() &&
+  !item.deleted &&
+  !item.isFeedItem &&
+  kinds.includes(item.itemType) &&
+  item.isEditable();
+
+function settings(): Settings {
+  const toggle = ['cnki', 'openalex', 'crossref', 'semantic', 'inspire'];
+  return {
+    get: network(cancelled),
+    parse,
+    title: !!pref('title'),
+    openalexKey: pref('openalexKey'),
+    semanticKey: pref('semanticKey'),
+    enabled: sources.filter((s, i) => pref(toggle[i])),
+    shareChinese: !!pref('shareChinese'),
+    preferred: validSource(pref('preferred'), 'OpenAlex'),
+    chinese: validSource(pref('chinese'), 'CNKI'),
+  };
+}
+
+async function fromPage(win: any, item: Item, manual: boolean) {
+  const work = describe(item);
+  const before = item.getField('extra');
+  let candidate: Candidate | undefined;
+  if (manual) {
+    const input = { value: '' };
+    if (
+      !Services.prompt.prompt(
+        win,
+        'CNKI',
+        tr('输入知网页面显示的被引次数', 'Enter the cited-by count shown by CNKI') + '\n' + work.title,
+        input,
+        null,
+        {}
+      )
+    )
+      return;
+    const n = numberValue(input.value);
+    if (n === undefined) return notify(win, tr('请输入非负整数', 'Enter a non-negative integer'));
+    candidate = { source: 'CNKI', title: work.title, count: n };
+  } else {
+    if (viewer?.closed || !viewer || viewerItem !== item.id)
+      return notify(win, tr('请先为此条目打开知网页面', 'Open the CNKI page for this item first'));
+    const browser = viewer.document.querySelector('browser');
+    const uri = new URL(browser.currentURI.spec);
+    if (uri.protocol !== 'https:' || !/(^|\.)cnki\.(net|net\.cn|com\.cn)$/.test(uri.hostname))
+      throw Error('access');
+    const actor = browser.browsingContext.currentWindowGlobal.getActor('PageData');
+    const html = await actor.sendQuery('documentHTML');
+    const rows = parseCNKI(parse(html), work);
+    candidate = choose(win, item, rows);
+  }
+  if (candidate && !cancelled())
+    await save(item, before, writeCounts(before, [{ ...candidate, date: day() }], pref('history')));
+}
+
+async function importTable(win: any, items: Item[]) {
+  const rows = cnkiTable(Zotero.Utilities.Internal.getClipboard('text/plain'));
+  const changes = [];
+  for (const item of items) {
+    const work = describe(item);
+    if (work.type === 'bookSection') continue;
+    const hit = uniqueMatch(work, rows);
+    if (!hit) continue;
+    const before = item.getField('extra');
+    const after = writeCounts(
+      before,
+      [{ source: 'CNKI', count: hit.count, date: day() }],
+      pref('history')
+    );
+    if (before !== after) changes.push({ item, before, after });
+  }
+  return preview(win, changes, items.length, 'import', cancelled);
+}
+
+async function update(win: any, items: Item[], mode: Mode, automatic: boolean) {
+  const ctx = settings();
+  const progress = automatic ? null : new Zotero.ProgressWindow({ window: win });
+  const issues = new Set<string>();
+  let completed = 0,
+    matched = 0,
+    single = '';
+  const title = tr('更新被引次数', 'Update citations');
+  progress?.show();
+  try {
+    for (const item of items) {
+      if (cancelled()) break;
+      progress?.changeHeadline(title + '  ' + (completed + 1) + ' / ' + items.length);
+      try {
+        const work = describe(item);
+        const result = await lookup(work, mode, ctx, day(), cancelled);
+        if (cancelled()) break;
+        let entries = result.entries;
+        if (!entries.length && result.candidates.length && items.length === 1 && !automatic) {
+          const selected = choose(win, item, result.candidates);
+          if (selected) entries = [{ source: selected.source, count: selected.count, date: day() }];
+        }
+        if (!entries.length || mode === 'all') {
+          for (const problem of result.issues) issues.add(problem);
+        }
+        if (entries.length && !cancelled()) {
+          if (!valid(item) || JSON.stringify(work) !== JSON.stringify(describe(item)))
+            throw Error('stale');
+          const before = item.getField('extra');
+          await save(item, before, writeCounts(before, entries, pref('history')));
+          matched++;
+          if (items.length === 1) single = entries.map((e) => e.source + ' ' + e.count).join(' · ');
+        } else if (!result.issues.length) issues.add('none');
+      } catch (err: any) {
+        issues.add(err.message);
+      }
+      completed++;
+    }
+  } finally {
+    if (progress) {
+      progress.changeHeadline(
+        (cancelled() ? explain('cancel') : tr('已匹配', 'Matched')) +
+          '  ' +
+          matched +
+          ' / ' +
+          items.length
+      );
+      if (single) progress.addDescription(single);
+      for (const issue of [...issues].slice(0, 3)) progress.addDescription(explain(issue));
+      progress.startCloseTimer(issues.size ? 9000 : 4500);
+    }
+  }
+}
+
+export async function run(win: any, selection: Item[], action: Action, automatic = false) {
+  if (action === 'cancel') {
+    cancel = true;
+    return;
+  }
+  if (running || stopped) return;
+  const items = selection.filter(valid);
+  if (!items.length) return;
+  running = true;
+  cancel = false;
+  try {
+    switch (action) {
+      case 'restore':
+      case 'migrate':
+        return await migrateSelected(win, items, action === 'restore', cancelled);
+      case 'import':
+        return await importTable(win, items);
+      case 'viewer':
+        viewer = Zotero.openInViewer(searchURL(describe(items[0])));
+        viewerItem = items[0].id;
+        return;
+      case 'page':
+      case 'manual':
+        return await fromPage(win, items[0], action === 'manual');
+      default:
+        return await update(win, items, action, automatic);
+    }
+  } catch (err: any) {
+    if (!automatic) notify(win, explain(err.message));
+  } finally {
+    running = false;
+  }
+}
+
+function registerMenu(id: string) {
+  function command(label: string, action: Action, single = false) {
+    return {
+      menuType: 'menuitem',
+      onShowing: (_: unknown, ctx: any) => {
+        ctx.menuElem.setAttribute('label', label);
+        ctx.setEnabled(action === 'cancel' ? running : !running && (!single || ctx.items.length === 1));
+        if (action === 'cancel') ctx.setVisible(running);
+      },
+      onCommand: (_: unknown, ctx: any) => void run(ctx.menuElem.ownerGlobal, ctx.items, action),
+    };
+  }
+  return Zotero.MenuManager.registerMenu({
+    menuID: 'citationplus',
+    pluginID: id,
+    target: 'main/library/item',
+    menus: [
+      {
+        menuType: 'submenu',
+        onShowing: (_: unknown, ctx: any) => {
+          ctx.menuElem.setAttribute('label', tr('更新被引次数', 'Update citation counts'));
+          ctx.setVisible(ctx.items.some(valid));
+        },
+        menus: [
+          command(tr('智能更新', 'Smart update'), 'smart'),
+          command(tr('更新所有已启用的来源', 'Update enabled sources'), 'all'),
+          command(tr('手动匹配文献…', 'Choose a match…'), 'choose', true),
+          command(tr('取消当前任务', 'Cancel current batch'), 'cancel'),
+          { menuType: 'separator' },
+          ...sources.map((s) => command(s === 'CNKI' ? tr('中国知网 CNKI', 'CNKI') : s, s)),
+          { menuType: 'separator' },
+          command(tr('打开知网页面…', 'Open CNKI page…'), 'viewer', true),
+          command(tr('读取已打开的知网页面…', 'Read open CNKI page…'), 'page', true),
+          command(tr('录入知网被引次数…', 'Enter CNKI count…'), 'manual', true),
+          command(tr('导入剪贴板中的知网表格…', 'Import CNKI table from clipboard…'), 'import'),
+          { menuType: 'separator' },
+          command(tr('预览并迁移旧格式…', 'Preview legacy migration…'), 'migrate'),
+          command(tr('从迁移备份恢复…', 'Restore migration backup…'), 'restore'),
+        ],
+      },
+    ],
+  });
+}
+
+function registerColumns(id: string) {
+  for (const source of [undefined, ...sources] as (Source | undefined)[]) {
+    const key = Zotero.ItemTreeManager.registerColumn({
+      pluginID: id,
+      dataKey: 'ccp' + (source || 'total').replace(/\W/g, ''),
+      label: source
+        ? source === 'CNKI'
+          ? tr('知网被引', 'CNKI')
+          : source
+        : tr('被引次数', 'Citations'),
+      sortReverse: true,
+      flex: 1,
+      minWidth: 42,
+      hidden: !!source,
+      columnPickerSubMenu: !!source,
+      zoteroPersist: ['width', 'hidden', 'sortDirection'],
+      dataProvider: (item: Item) => {
+        const value = readCount(item.getField('extra') || '', source);
+        return value === undefined ? '' : String(value).padStart(16, '0');
+      },
+      renderCell: (_: number, data: string, column: any, _first: boolean, doc: Document) => {
+        const span = doc.createElementNS('http://www.w3.org/1999/xhtml', 'span');
+        span.className = 'cell ' + column.className;
+        span.style.fontVariantNumeric = 'tabular-nums';
+        span.style.textAlign = 'right';
+        span.textContent = data ? String(Number(data)) : '';
+        return span;
+      },
+    });
+    if (!key) throw Error('Column registration failed');
+    columnKeys.push(key);
+  }
+}
+
+const queue = new Set<number>();
+function schedule(ms = 3000) {
+  clearTimeout(deferred);
+  deferred = setTimeout(async () => {
+    if (stopped || !queue.size) return;
+    if (running) return schedule();
+    const ids = [...queue];
+    queue.clear();
+    const items: Item[] = Zotero.Items.get(ids);
+    const mine = items.filter((item) => item?.libraryID === Zotero.Libraries.userLibraryID);
+    await run(null, mine, 'smart', true);
+    if (queue.size) schedule();
+  }, ms);
+}
+async function periodic() {
+  const days = Number(pref('interval'));
+  if (stopped || ![7, 30, 90].includes(days)) return;
+  const search = new Zotero.Search();
+  search.libraryID = Zotero.Libraries.userLibraryID;
+  search.addCondition('extra', 'contains', 'Citation Updated:');
+  const ids = await search.search();
+  const items: Item[] = await Zotero.Items.getAsync(ids);
+  for (const item of items) {
+    if (!valid(item)) continue;
+    const date = keyValue(item.getField('extra'), 'Citation Updated');
+    if (Date.parse(date) <= Date.now() - days * 86400000) queue.add(item.id);
+  }
+  if (queue.size) schedule();
+}
+export async function start({ id }: { id: string }) {
+  stopped = false;
+  menuID = registerMenu(id);
+  if (!menuID) throw Error('Menu registration failed');
+  registerColumns(id);
+  paneID = await Zotero.PreferencePanes.register({
+    pluginID: id,
+    src: 'preferences.xhtml',
+    image: 'icons/icon.png',
+    label: tr('被引次数 Plus', 'Citation Counts Plus'),
+  });
+  observer = Zotero.Notifier.registerObserver(
+    {
+      notify(event: string, _type: string, ids: number[]) {
+        if (event !== 'add' || !pref('auto')) return;
+        for (const id of ids) queue.add(id);
+        schedule();
+      },
+    },
+    ['item']
+  );
+  timer = setInterval(
+    () => void periodic().catch(() => Zotero.debug('Citation Counts Plus: scheduled check failed')),
+    86400000
+  );
+  void periodic().catch(() => Zotero.debug('Citation Counts Plus: startup check failed'));
+}
+export function stop() {
+  stopped = true;
+  clearInterval(timer);
+  clearTimeout(deferred);
+  queue.clear();
+  if (observer) Zotero.Notifier.unregisterObserver(observer);
+  if (menuID) Zotero.MenuManager.unregisterMenu(menuID);
+  for (const key of columnKeys.splice(0)) Zotero.ItemTreeManager.unregisterColumn(key);
+  if (paneID) Zotero.PreferencePanes.unregister(paneID);
+  viewer = undefined;
+}
