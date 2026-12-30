@@ -6,6 +6,7 @@ import { network, parse } from './core/network.ts';
 import { lookup, validSource, order } from './core/query.ts';
 import type { Settings, Mode } from './core/query.ts';
 import { citationColumns } from './ui/columns.ts';
+import { auditDOIs } from './ui/doi.ts';
 import { writeCounts } from './storage/extra.ts';
 import { cnkiTable } from './storage/import.ts';
 import { searchURL, parseCNKI } from './providers/cnki.ts';
@@ -15,7 +16,16 @@ import { batchProgress, removeProgress } from './ui/progress.ts';
 import { crossrefBatch, crossrefFileMatcher, matchCrossrefDOI } from './providers/crossrefBatch.ts';
 
 type Action =
-  Mode | 'crossrefFile' | 'migrate' | 'restore' | 'import' | 'viewer' | 'page' | 'manual' | 'cancel';
+  | Mode
+  | 'doi'
+  | 'crossrefFile'
+  | 'migrate'
+  | 'restore'
+  | 'import'
+  | 'viewer'
+  | 'page'
+  | 'manual'
+  | 'cancel';
 let running = false,
   stopped = false,
   cancel = false;
@@ -29,13 +39,9 @@ const requestStop = () => {
   cancel = true;
 };
 const pref = (key: string) => Zotero.Prefs.get('extensions.citationplus.' + key, true);
-const valid = (item: Item) =>
-  item &&
-  item.isRegularItem() &&
-  !item.deleted &&
-  !item.isFeedItem &&
-  kinds.includes(item.itemType) &&
-  item.isEditable();
+const regular = (item: Item) => item && item.isRegularItem() && !item.deleted && !item.isFeedItem;
+const editable = (item: Item) => regular(item) && item.isEditable();
+const valid = (item: Item) => editable(item) && kinds.includes(item.itemType);
 
 function settings(): Settings {
   const toggle = ['cnki', 'openalex', 'crossref', 'semantic', 'inspire'];
@@ -85,7 +91,7 @@ async function fromPage(win: any, item: Item, manual: boolean) {
     candidate = choose(win, item, rows);
   }
   if (candidate && !cancelled())
-    await save(item, before, writeCounts(before, [{ ...candidate, date: day() }], pref('history')));
+    await save(item, before, writeCounts(before, [{ ...candidate, date: day() }]));
 }
 
 async function importTable(win: any, items: Item[]) {
@@ -97,11 +103,7 @@ async function importTable(win: any, items: Item[]) {
     const hit = uniqueMatch(work, rows);
     if (!hit) continue;
     const before = item.getField('extra');
-    const after = writeCounts(
-      before,
-      [{ source: 'CNKI', count: hit.count, date: day() }],
-      pref('history')
-    );
+    const after = writeCounts(before, [{ source: 'CNKI', count: hit.count, date: day() }]);
     if (before !== after) changes.push({ item, before, after });
   }
   return preview(win, changes, items.length, 'import', cancelled, requestStop);
@@ -133,11 +135,7 @@ async function importCrossref(win: any, items: Item[]) {
     }
     if (!hit) continue;
     const before = item.getField('extra');
-    const after = writeCounts(
-      before,
-      [{ source: 'Crossref', count: hit.count, date: day() }],
-      pref('history')
-    );
+    const after = writeCounts(before, [{ source: 'Crossref', count: hit.count, date: day() }]);
     if (before !== after) changes.push({ item, before, after, work: describe(item) });
   }
   if (!changes.length) throw Error('crossrefFile');
@@ -199,14 +197,14 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean) {
           const selected = choose(win, item, result.candidates);
           if (selected) entries = [{ source: selected.source, count: selected.count, date: day() }];
         }
-        if (!entries.length || mode === 'all') {
+        if (!entries.length) {
           for (const problem of result.issues) issues.add(problem);
         }
         if (entries.length && !cancelled()) {
           if (!valid(item) || JSON.stringify(work) !== JSON.stringify(describe(item)))
             throw Error('stale');
           const before = item.getField('extra');
-          await save(item, before, writeCounts(before, entries, pref('history')));
+          await save(item, before, writeCounts(before, entries));
           matched++;
           if (items.length === 1) single = entries.map((e) => e.source + ' ' + e.count).join(' · ');
         } else if (!result.issues.length) issues.add('none');
@@ -241,12 +239,16 @@ export async function run(win: any, selection: Item[], action: Action, automatic
     return;
   }
   if (running || stopped) return;
-  const items = selection.filter(valid);
+  const items = selection.filter(
+    action === 'doi' ? regular : action === 'migrate' || action === 'restore' ? editable : valid
+  );
   if (!items.length) return;
   running = true;
   cancel = false;
   try {
     switch (action) {
+      case 'doi':
+        return await auditDOIs(win, items, cancelled, requestStop);
       case 'restore':
       case 'migrate':
         return await migrateSelected(win, items, action === 'restore', cancelled, requestStop);
@@ -279,6 +281,10 @@ function registerMenu(id: string) {
         ctx.menuElem.setAttribute('label', label);
         ctx.setEnabled(action === 'cancel' ? running : !running && (!single || ctx.items.length === 1));
         if (action === 'cancel') ctx.setVisible(running);
+        else if (action !== 'doi')
+          ctx.setVisible(
+            ctx.items.some(action === 'migrate' || action === 'restore' ? editable : valid)
+          );
       },
       onCommand: (_: unknown, ctx: any) =>
         void run(ctx.menuElem.ownerDocument?.defaultView || Zotero.getMainWindow(), ctx.items, action),
@@ -293,11 +299,10 @@ function registerMenu(id: string) {
         menuType: 'submenu',
         onShowing: (_: unknown, ctx: any) => {
           ctx.menuElem.setAttribute('label', tr('更新被引次数', 'Update citation counts'));
-          ctx.setVisible(ctx.items.some(valid));
+          ctx.setVisible(ctx.items.some(regular));
         },
         menus: [
           command(tr('智能更新', 'Smart update'), 'smart'),
-          command(tr('更新所有已启用的来源', 'Update enabled sources'), 'all'),
           command(tr('手动匹配文献…', 'Choose a match…'), 'choose', true),
           command(tr('取消当前任务', 'Cancel current batch'), 'cancel'),
           { menuType: 'separator' },
@@ -309,8 +314,9 @@ function registerMenu(id: string) {
           command(tr('导入剪贴板中的知网表格…', 'Import CNKI table from clipboard…'), 'import'),
           { menuType: 'separator' },
           command(tr('导入 Crossref JSON…', 'Import Crossref JSON…'), 'crossrefFile'),
-          command(tr('预览并迁移旧格式…', 'Preview legacy migration…'), 'migrate'),
-          command(tr('从迁移备份恢复…', 'Restore migration backup…'), 'restore'),
+          command(tr('检查 DOI 注册状态…', 'Check DOI registration…'), 'doi'),
+          command(tr('预览并清理引用字段…', 'Preview citation cleanup…'), 'migrate'),
+          command(tr('恢复引用字段备份…', 'Restore citation backup…'), 'restore'),
         ],
       },
     ],

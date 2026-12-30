@@ -78,7 +78,7 @@ async function startup() {
           this.addDescription = (x) => issue.push(x);
           this.startCloseTimer = () => issue.push('done');
         };
-        entries[4].onCommand(null, { ...ctx, items: [cn] });
+        entries[info.commands.indexOf('中国知网 CNKI')].onCommand(null, { ...ctx, items: [cn] });
         for (let n = 0; n < 28 && !issue.includes('done'); n++) await Zotero.Promise.delay(600);
         info.cnkiStatus = issue;
         info.cnkiExtra = cn.getField('extra');

@@ -180,6 +180,7 @@ export function describe(item: Item): Work {
     chinese:
       !!cnki ||
       !!keyValue(extra, 'CNKICite') ||
+      keyValue(extra, 'Citation Source') === 'CNKI' ||
       /^(zh|chi|zho|chinese|中文|汉语)/i.test(language) ||
       (!/^(ja|ko)/i.test(language) &&
         /\p{Script=Han}/u.test(title) &&

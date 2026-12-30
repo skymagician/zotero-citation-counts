@@ -50,30 +50,33 @@ const updates: RecordCount[] = [
 test('Extra preserves repeated CSL fields, colons, blank lines, notes and CRLF', () => {
   const raw =
     'Original Author: Li\r\nOriginal Author: Han\r\nDOI: 10.1000/a:b\r\nCNKICite: 11\r\n\r\nnotes: private\r\nhello';
-  const out = writeCounts(raw, updates, true);
+  const out = writeCounts(raw, updates);
   assert.ok(out.startsWith('Original Author: Li\r\nOriginal Author: Han\r\nDOI: 10.1000/a:b\r\n'));
   assert.ok(out.endsWith('\r\n\r\nnotes: private\r\nhello'));
   assert.equal(keyValue(out, 'Citation Source'), 'OpenAlex');
   assert.equal(readCount(out), 23);
-  assert.equal(readCount(out, 'CNKI'), 0);
-  assert.equal(keyValue(out, 'Citation History'), 'CNKI = 11');
-  assert.equal(writeCounts(out, updates, true), out);
+  assert.equal(readCount(out, 'CNKI'), undefined);
+  assert.doesNotMatch(out, /Citations|CNKICite|Citation History/);
+  assert.equal(writeCounts(out, updates), out);
   assert.equal(writeCounts(out, []), out);
-  assert.equal(readCount(writeCounts(out, [{ source: 'Crossref', count: 1, date: d }]), 'OpenAlex'), 23);
+  assert.equal(
+    readCount(writeCounts(out, [{ source: 'Crossref', count: 1, date: d }]), 'OpenAlex'),
+    undefined
+  );
 });
-test('migration preserves source history and never reinterprets free text', () => {
+test('migration picks one latest count and never reinterprets free text', () => {
   const raw =
     '65 citations (OpenAlex/DOI) [2024-02-01]\n90 citations (OpenAlex/title) [2025-02-01]\n1 citations (Crossref/DOI) [2025-01-01]\nDOI: 10.1111/z\n22 citations in my notes\nCitations: other things';
   const out = migrate(raw);
   assert.equal(readCount(out), 90);
-  assert.equal(readCount(out, 'Crossref'), 1);
-  assert.ok(out.includes('Citation History: OpenAlex = 65 [2024-02-01]'));
+  assert.equal(readCount(out, 'Crossref'), undefined);
+  assert.doesNotMatch(out, /Citation History|citations \(/);
   assert.ok(out.endsWith('22 citations in my notes\nCitations: other things'));
   assert.equal(out, migrate(out));
   assert.equal(oldCount('5 citations (Crossref) [2026-02-30]'), undefined);
   assert.equal(readCount('CNKICite: 20'), 20);
   const oldCNKI = '640 citations(CNKI)[2024-1-13]<>\nCNKICite: 720';
-  assert.equal(readCount(migrate(oldCNKI)), 720);
+  assert.equal(readCount(migrate(oldCNKI)), 640);
   assert.equal(migrate('Citation Count: 5\n' + raw).split('Citation Count: ').length, 2);
 });
 test('different types, editions, ISBNs and authors never auto-match', () => {
@@ -126,4 +129,46 @@ test('guard edits and revert failed saves in memory', async () => {
   await assert.rejects(save(item, 'different', 'changed'), /stale/);
   await assert.rejects(save(item, 'before', 'changed'), /save/);
   assert.equal(value, 'before');
+});
+
+test('same date prefers the summary, a new hit replaces all sources and preserves zero', () => {
+  const summary = 'Citation Count: 6\nCitation Source: Crossref\nCitation Updated: 2026-12-30';
+  const raw = [
+    summary,
+    'OpenAlex Citations: 88',
+    'OpenAlex Citations Updated: 2026-12-30',
+    'Crossref Citations: 6',
+    'Crossref Citations Updated: 2026-12-30',
+    'Citation History: OpenAlex = 11 [2024-04-02]',
+  ].join('\n');
+  assert.equal(migrate(raw), summary);
+  assert.equal(migrate(raw + '\n' + summary), summary);
+  assert.equal(
+    migrate(
+      raw.replace('OpenAlex Citations Updated: 2026-12-30', 'OpenAlex Citations Updated: 2026-12-31')
+    ),
+    'Citation Count: 88\nCitation Source: OpenAlex\nCitation Updated: 2026-12-31'
+  );
+  const zero = writeCounts(raw, [{ source: 'CNKI', count: 0, date: d }]);
+  assert.equal(zero, 'Citation Count: 0\nCitation Source: CNKI\nCitation Updated: 2026-12-30');
+  assert.equal(readCount(zero, 'CNKI'), 0);
+  assert.equal(readCount(zero, 'Crossref'), undefined);
+  assert.equal(writeCounts(raw, []), raw);
+  assert.throws(() => writeCounts(raw, [{ source: 'Crossref', count: -1 }]), /invalid-count/);
+});
+test('retain undated counts and only convert recognized GSCC data and broken placeholder', () => {
+  assert.equal(migrate('CNKICite: 259'), 'Citation Count: 259\nCitation Source: CNKI');
+  assert.equal(migrate('CNKICite: (\ndbcode: CJFQ'), 'dbcode: CJFQ');
+  assert.equal(
+    migrate('GSCC: 0000296 2026-01-31T16:41:11.966Z 0.39'),
+    'Citation Count: 296\nCitation Source: Google Scholar\nCitation Updated: 2026-01-31'
+  );
+  assert.equal(migrate('GSCC: a note\nCitation Count: 9'), 'GSCC: a note\nCitation Count: 9');
+  assert.equal(migrate('CNKICite: ?'), 'CNKICite: ?');
+  assert.equal(
+    migrate(
+      'Citation Count: 2\nCitation Source: Crossref\nCitation Updated: 2026-05-03\nGSCC: 0000296 2026-01-31T16:41:11.966Z 0.39'
+    ),
+    'Citation Count: 2\nCitation Source: Crossref\nCitation Updated: 2026-05-03'
+  );
 });

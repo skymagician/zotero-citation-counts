@@ -2,7 +2,6 @@ pref('extensions.citationplus.preferred', 'Crossref');
 pref('extensions.citationplus.chinese', 'CNKI');
 pref('extensions.citationplus.title', true);
 pref('extensions.citationplus.shareChinese', false);
-pref('extensions.citationplus.history', false);
 pref('extensions.citationplus.auto', false);
 pref('extensions.citationplus.interval', '0');
 pref('extensions.citationplus.openalexKey', '');

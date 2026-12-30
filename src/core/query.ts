@@ -4,7 +4,7 @@ import { compatible, uniqueMatch } from './matcher.ts';
 import { cnki, linked } from '../providers/cnki.ts';
 import { byIdentifier, crossref, openalex } from '../providers/international.ts';
 
-export type Mode = Source | 'smart' | 'all' | 'choose';
+export type Mode = Source | 'smart' | 'choose';
 export type Settings = Lookup & {
   preferred: Source;
   chinese: Source;
@@ -12,7 +12,7 @@ export type Settings = Lookup & {
   shareChinese: boolean;
 };
 export function order(work: Work, mode: Mode, ctx: Settings): Source[] {
-  if (mode !== 'all' && mode !== 'smart' && mode !== 'choose') return [mode];
+  if (mode !== 'smart' && mode !== 'choose') return [mode];
   const intl: Source[] = [ctx.preferred, 'OpenAlex', 'Crossref', 'Semantic Scholar', 'INSPIRE-HEP'];
   const list: Source[] = work.chinese ? [ctx.chinese, 'CNKI', ...intl] : intl;
   return [...new Set(list)].filter(
@@ -52,7 +52,7 @@ export async function lookup(
       const best = matches.length === 1 ? matches[0] : uniqueMatch(work, list);
       if (best && mode !== 'choose') {
         entries.push({ source, count: best.count, date });
-        if (mode !== 'all') break;
+        break;
       } else {
         const choices = list.filter(
           (c) =>

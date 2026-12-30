@@ -17,8 +17,9 @@ for (const sample of [
   book,
   { ...book, type: 'bookSection' as const, venue: book.title, title: 'Overview of Supervised Learning' },
 ]) {
-  const r = await lookup(sample, 'all', ctx, new Date().toISOString().slice(0, 10), () => false);
-  console.log(sample.type, sample.title, r.entries, r.issues);
-  assert.ok(r.entries.find((c) => c.source === 'Crossref'));
-  assert.ok(r.entries.find((c) => c.source === 'OpenAlex'));
+  for (const source of ['OpenAlex', 'Crossref'] as const) {
+    const r = await lookup(sample, source, ctx, new Date().toISOString().slice(0, 10), () => false);
+    console.log(sample.type, sample.title, r.entries, r.issues);
+    assert.ok(r.entries.find((c) => c.source === source));
+  }
 }

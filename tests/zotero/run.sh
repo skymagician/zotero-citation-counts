@@ -75,6 +75,7 @@ if (process.env.CCP_LAYOUT_ONLY==='1') {
   assert.match(r.progress.done[0],/100%.*2 \/ 2.*Updated 2.*Skipped 0/);
   assert.match(r.progress.cancel[0],/Cancelled.*0 \/ 2/);
   assert.deepEqual(r.progress.values,['10','11']);
+  for(const extra of r.progress.extra)assert.match(extra,/^Citation Count: 1[01]\nCitation Source: Crossref\nCitation Updated: \d{4}-\d\d-\d\d$/);
   process.exit(0);
 }
 assert.equal(r.paneTest[0],'CNKI');

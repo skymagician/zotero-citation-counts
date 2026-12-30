@@ -81,6 +81,10 @@ async function inspectProgress(win, options) {
   for (let i = 0; i < 2; i++) {
     const item = new Zotero.Item('journalArticle');
     item.setField('title', 'Integration article ' + i);
+    item.setField(
+      'extra',
+      'Citation Count: 80\nCitation Source: OpenAlex\nCitation Updated: 2024-10-02\nOpenAlex Citations: 80\nCitation History: OpenAlex = 45'
+    );
     item.setField('DOI', '10.9999/test' + i);
     await item.saveTx();
     items.push(item);
@@ -129,6 +133,7 @@ async function inspectProgress(win, options) {
     await pause();
     evidence.cancel = sample();
     evidence.values = items.map((x) => x.getField('extra').match(/Citation Count: (\d+)/)?.[1]);
+    evidence.extra = items.map((x) => x.getField('extra'));
     return evidence;
   } finally {
     Zotero.HTTP.request = api;

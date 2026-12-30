@@ -105,10 +105,16 @@ export async function preview(
   cancelled: () => boolean,
   stop?: () => void
 ) {
-  if (!changes.length) return notify(win, explain(mode === 'restore' ? 'backup' : 'none'));
+  if (!changes.length)
+    return notify(
+      win,
+      mode === 'migrate'
+        ? tr('没有需要清理的引用字段。', 'No citation fields need cleanup.')
+        : explain(mode === 'restore' ? 'backup' : 'none')
+    );
   const action =
     mode === 'migrate'
-      ? tr('迁移并备份', 'Migrate with backup')
+      ? tr('清理并备份引用字段', 'Clean up citations with backup')
       : mode === 'restore'
         ? tr('恢复', 'Restore')
         : mode === 'Crossref'
@@ -117,10 +123,21 @@ export async function preview(
   const lines = changes.slice(0, 6).map((c) => {
     const next = c.after
       .split(/\r?\n/)
-      .filter((l) => !c.before.split(/\r?\n/).includes(l))
+      .filter((l) =>
+        mode === 'migrate'
+          ? /^Citation (Count|Source|Updated):/.test(l)
+          : !c.before.split(/\r?\n/).includes(l)
+      )
       .slice(0, 4)
       .join('\n');
-    return c.item.getField('title').slice(0, 60) + '\n' + next.slice(0, 240);
+    return (
+      c.item.getField('title').slice(0, 60) +
+      '\n' +
+      (next.slice(0, 240) ||
+        (mode === 'migrate'
+          ? tr('删除无效的旧计数占位符', 'Remove malformed count placeholder')
+          : tr('移除旧的引用字段', 'Remove previous citation fields')))
+    );
   });
   const msg =
     action +
@@ -133,8 +150,8 @@ export async function preview(
     (changes.length > 6 ? '\n…' : '') +
     (mode === 'migrate'
       ? tr(
-          '\n\n原始 Extra 将备份至 Zotero 本机配置文件夹。',
-          '\n\nOriginal Extra will be backed up in the local Zotero profile.'
+          '\n\n仅保留最近一次计数、来源和已知的更新日期。Extra 将备份至本机配置目录。',
+          '\n\nKeep only the latest count, source and known date. Back up Extra in the local Zotero profile.'
         )
       : '');
   if (!confirm(win, msg)) return;
@@ -169,11 +186,11 @@ export async function preview(
   }
   notify(win, tr('已完成 ', 'Saved ') + done + ' / ' + changes.length);
 }
-const backupPath = (item: Item) =>
+const backupPath = (item: Item, legacy = false) =>
   PathUtils.join(
     PathUtils.profileDir,
     'citation-counts-plus',
-    item.libraryID + '-' + item.key + '.json'
+    (legacy ? '' : 'cleanup-') + item.libraryID + '-' + item.key + '.json'
   );
 export async function migrateSelected(
   win: any,
@@ -188,7 +205,10 @@ export async function migrateSelected(
     let after: string;
     if (restore) {
       try {
-        const backup = JSON.parse(await IOUtils.readUTF8(backupPath(item)));
+        const contents = await IOUtils.readUTF8(backupPath(item)).catch(() =>
+          IOUtils.readUTF8(backupPath(item, true))
+        );
+        const backup = JSON.parse(contents);
         if (backup.after !== before || typeof backup.before !== 'string') continue;
         after = backup.before;
       } catch {

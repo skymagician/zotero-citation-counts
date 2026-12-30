@@ -9,7 +9,7 @@ export const removeProgress = () => {
 
 // A non-modal panel stays with the library instead of relying on transient
 // OS notifications. The close timer of an old batch never touches a new one.
-export function batchProgress(win: Window, total: number, stop: () => void) {
+export function batchProgress(win: Window, total: number, stop: () => void, audit = false) {
   removeProgress();
   const doc = win.document;
   const html = (tag: string, css = '') => {
@@ -39,7 +39,10 @@ export function batchProgress(win: Window, total: number, stop: () => void) {
     'margin: 11px 0 8px;height:6px;border-radius:6px;overflow:hidden;background:rgba(128,128,128,.23)'
   );
   track.setAttribute('role', 'progressbar');
-  track.setAttribute('aria-label', tr('被引更新进度', 'Citation update progress'));
+  track.setAttribute(
+    'aria-label',
+    audit ? tr('检查 DOI', 'DOI check') : tr('被引更新进度', 'Citation update progress')
+  );
   track.setAttribute('aria-valuemin', '0');
   track.setAttribute('aria-valuemax', String(total));
   const bar = html(
@@ -81,10 +84,10 @@ export function batchProgress(win: Window, total: number, stop: () => void) {
       ' / ' +
       total +
       '　·　' +
-      tr('成功 ', 'Updated ') +
+      (audit ? tr('已注册 ', 'Registered ') : tr('成功 ', 'Updated ')) +
       saved +
       '　·　' +
-      tr('跳过 ', 'Skipped ') +
+      (audit ? tr('其他 ', 'Other ') : tr('跳过 ', 'Skipped ')) +
       (done - saved);
     detail.textContent = source || 'Citation Counts Plus';
     detail.title = detail.textContent;

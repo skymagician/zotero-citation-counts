@@ -152,11 +152,11 @@ test('CNKI detail, rendered result list, login and missing counters', async () =
 });
 test('privacy settings, explicit selection, missing metrics and fallback', async () => {
   const ctx = context(async () => JSON.stringify({}));
-  assert.deepEqual(order(journal, 'all', ctx), ['CNKI']);
+  assert.deepEqual(order(journal, 'smart', ctx), ['CNKI']);
   assert.deepEqual(order(journal, 'Crossref', ctx), ['Crossref']);
   ctx.shareChinese = true;
-  assert.equal(order(journal, 'all', ctx).length, 5);
-  assert.ok(!order(book, 'all', ctx).includes('CNKI'));
+  assert.equal(order(journal, 'smart', ctx).length, 5);
+  assert.ok(!order(book, 'smart', ctx).includes('CNKI'));
   ctx.enabled = ['Crossref'];
   assert.deepEqual(order(book, 'smart', ctx), ['Crossref']);
   assert.deepEqual(
