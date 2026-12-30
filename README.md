@@ -1,13 +1,21 @@
 # Citation Counts Plus · 被引次数 Plus
 
-Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.1.1 本地测试版，已用 macOS 上的 Zotero 11.0.1 Beta 中文界面实测。Zotero 10 及其他操作系统尚未实机验证。
+Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.1.2 本地测试版，已用 macOS 上的 Zotero 11.0.1 Beta 中文界面实测。Zotero 10 及其他操作系统尚未实机验证。
 
 ## 安装和第一次使用
 
-1. 在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」，选择 `citation-counts-plus-0.1.1.xpi`。
+1. 在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」，选择 `citation-counts-plus-0.1.2.xpi`。
 2. 如果还在使用原版，建议先关闭原版的自动更新或停用原版，避免两个插件同时更新 Extra。新插件有独立的 ID、偏好设置和列表列。
 3. 选中一本有 ISBN 的书或有 DOI 的论文，右键选「更新被引次数 → 智能更新」。在列表表头的右键菜单中可以打开「被引次数」（英文界面为 Cited by）及各来源的独立列。空白表示未知，数字 0 表示数据库明确返回零。
 4. 「设置 → 被引次数 Plus」可调整首选来源、题名检索、多来源、历史与自动更新。默认关闭新条目自动查询和定期更新。
+
+### 批量更新和进度
+
+选中多篇文献后使用右键「更新被引次数 → 智能更新」。0.1.2 的国际来源默认首选 Crossref，中文首选知网。已有的自定义首选项继续保留。智能更新和指定 Crossref 更新时，首选 Crossref 的 DOI 可按每组最多 40 条查询。插件按 DOI 对应结果，并继续检查书名、书章与版本。
+
+批量查询和确认后的批量写入会在文献库窗口右下角显示进度、已处理数量、成功数、跳过数和当前来源或步骤。取消会停止后续处理，已保存的记录会保留。结束后结果保留 30 秒，可提前关闭。单条查询仍使用原生提示。
+
+「导入 Crossref JSON…」接受可信的 Crossref 作品列表（数组或 `message.items`）。仅对选中条目做匹配，已有 DOI 的条目必须匹配该 DOI。无 DOI 时核对同名作品的作者、出版信息或 ISBN。先检查数量和预览，再确认写入。日期是导入日期。请使用刚查询的结果，避免以旧数据覆盖新数值。
 
 测试版暂无发布服务器。Zotero 要求清单中提供更新地址，开发版使用保留的 `.invalid` 域名，不能在线更新。新版本须从文件安装。公开发布前请配置项目自己的 HTTPS 更新地址和对应的更新清单。
 

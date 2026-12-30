@@ -1,4 +1,4 @@
-import { cleanDOI, isbnList, numberValue } from '../core/model.ts';
+import { normalize, cleanDOI, isbnList, numberValue } from '../core/model.ts';
 import type { Candidate, Kind, Lookup, Work, Source } from '../core/model.ts';
 import { uniqueMatch } from '../core/matcher.ts';
 
@@ -46,6 +46,58 @@ export function fromCrossref(row: any): Candidate[] {
     },
   ];
 }
+export function crossrefCandidate(w: Work, row: any): Candidate | undefined {
+  const [c] = fromCrossref(row);
+  if (!c || !w.doi || c.doi !== w.doi) return;
+  const same = (x?: string, y?: string) => !!normalize(x) && normalize(x) === normalize(y);
+  const titles = [c.title.replace(/&amp;/gi, '&')];
+  const sameAuthor = same(c.author, w.author);
+  const sameYear = !!w.year && w.year === c.year;
+  const sameISBN = !!c.isbns?.some((i) => w.isbns.includes(i));
+  if (row.subtitle?.[0]) titles.push(c.title + ' ' + row.subtitle[0]);
+  // Crossref can prefix a chapter number and list a series, book and volume
+  // separately. Only use the variant that matches the exact DOI's saved title.
+  if (w.type === 'bookSection') {
+    titles.push(...titles.map((t) => t.replace(/^chapter\s+\d+\b[.:\s–—-]*/i, '')));
+    const venue = row['container-title']?.find((v: string) => same(v, w.venue));
+    if (venue) c.venue = venue;
+    if (sameYear && sameAuthor && sameISBN && same(c.venue, w.venue.split(':')[0])) c.venue = w.venue;
+    if (venue && sameAuthor && sameYear) {
+      const main = w.title.split(':')[0];
+      if (normalize(main).length >= 12 && titles.some((t) => same(t, main))) titles.push(w.title);
+    }
+    if (row.type === 'reference-entry' && venue) c.type = 'bookSection';
+  }
+  c.title = titles.find((t) => same(t, w.title)) || c.title;
+  if (
+    w.type === 'report' &&
+    row.type === 'monograph' &&
+    sameISBN &&
+    sameYear &&
+    same(c.title, w.title) &&
+    same(c.venue, w.venue)
+  )
+    c.type = 'report';
+  if (sameAuthor && same(c.title, w.title)) {
+    if (
+      w.type === 'preprint' &&
+      sameYear &&
+      row.type === 'journal-article' &&
+      c.venue === 'SSRN Electronic Journal'
+    )
+      c.type = 'preprint';
+    if (w.type === 'preprint' && sameYear && row.type === 'report') c.type = 'preprint';
+    if (
+      w.type === 'conferencePaper' &&
+      row.type === 'book-chapter' &&
+      same(w.venue, c.venue) &&
+      c.isbns?.some((i) => w.isbns.includes(i))
+    )
+      c.type = 'conferencePaper';
+  }
+  return c;
+}
+
 export function fromAlex(row: any): Candidate[] {
   const count = numberValue(row?.cited_by_count);
   if (count === undefined || !row?.display_name) return [];
@@ -92,7 +144,10 @@ async function isbnMatches(w: Work, ctx: Lookup): Promise<Candidate[]> {
 export async function crossref(w: Work, ctx: Lookup): Promise<Candidate[]> {
   if (w.doi) {
     const data = await json(ctx, 'Crossref', crossURL + '/' + enc(w.doi));
-    if (data) return fromCrossref(data.message);
+    if (data) {
+      const candidate = crossrefCandidate(w, data.message);
+      return candidate ? [candidate] : fromCrossref(data.message);
+    }
   }
   if (w.isbns.length && ['book', 'bookSection'].includes(w.type)) {
     const results = await isbnMatches(w, ctx);

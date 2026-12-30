@@ -20,6 +20,7 @@ async function startup() {
       info.pref = Zotero.Prefs.get('extensions.citationplus.preferred', true);
       if (typeof inspectColumns === 'function') {
         info.layout = await inspectColumns(Zotero.getMainWindow());
+        info.progress = await inspectProgress(Zotero.getMainWindow(), options);
       } else {
         const prefs = Zotero.Utilities.Internal.openPreferences(
           Zotero.PreferencePanes.pluginPanes[0].id

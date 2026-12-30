@@ -3,7 +3,7 @@ import { sources, kinds, describe, keyValue, numberValue } from './core/model.ts
 import type { Item, Source, Candidate } from './core/model.ts';
 import { uniqueMatch } from './core/matcher.ts';
 import { network, parse } from './core/network.ts';
-import { lookup, validSource } from './core/query.ts';
+import { lookup, validSource, order } from './core/query.ts';
 import type { Settings, Mode } from './core/query.ts';
 import { citationColumns } from './ui/columns.ts';
 import { writeCounts } from './storage/extra.ts';
@@ -11,7 +11,11 @@ import { cnkiTable } from './storage/import.ts';
 import { searchURL, parseCNKI } from './providers/cnki.ts';
 import { choose, day, explain, migrateSelected, notify, preview, save, tr } from './ui/dialogs.ts';
 
-type Action = Mode | 'migrate' | 'restore' | 'import' | 'viewer' | 'page' | 'manual' | 'cancel';
+import { batchProgress, removeProgress } from './ui/progress.ts';
+import { crossrefBatch, crossrefFileMatcher, matchCrossrefDOI } from './providers/crossrefBatch.ts';
+
+type Action =
+  Mode | 'crossrefFile' | 'migrate' | 'restore' | 'import' | 'viewer' | 'page' | 'manual' | 'cancel';
 let running = false,
   stopped = false,
   cancel = false;
@@ -21,6 +25,9 @@ const columnKeys: string[] = [];
 let viewer: any;
 let viewerItem: number | undefined;
 const cancelled = () => stopped || cancel;
+const requestStop = () => {
+  cancel = true;
+};
 const pref = (key: string) => Zotero.Prefs.get('extensions.citationplus.' + key, true);
 const valid = (item: Item) =>
   item &&
@@ -40,7 +47,7 @@ function settings(): Settings {
     semanticKey: pref('semanticKey'),
     enabled: sources.filter((s, i) => pref(toggle[i])),
     shareChinese: !!pref('shareChinese'),
-    preferred: validSource(pref('preferred'), 'OpenAlex'),
+    preferred: validSource(pref('preferred'), 'Crossref'),
     chinese: validSource(pref('chinese'), 'CNKI'),
   };
 }
@@ -97,12 +104,57 @@ async function importTable(win: any, items: Item[]) {
     );
     if (before !== after) changes.push({ item, before, after });
   }
-  return preview(win, changes, items.length, 'import', cancelled);
+  return preview(win, changes, items.length, 'import', cancelled, requestStop);
+}
+
+async function importCrossref(win: any, items: Item[]) {
+  const { FilePicker } = ChromeUtils.importESModule('chrome://zotero/content/modules/filePicker.mjs');
+  const fp = new FilePicker();
+  fp.init(win, tr('选择 Crossref JSON 文件', 'Choose a Crossref JSON file'), fp.modeOpen);
+  fp.appendFilter('Crossref JSON', '*.json');
+  if ((await fp.show()) !== fp.returnOK || cancelled()) return;
+  let doc;
+  try {
+    if ((await IOUtils.stat(fp.file)).size > 40_000_000) throw Error();
+    doc = JSON.parse(await IOUtils.readUTF8(fp.file));
+  } catch {
+    throw Error('crossrefFile');
+  }
+  const rows = Array.isArray(doc) ? doc : doc?.message?.items;
+  if (!Array.isArray(rows) || rows.length > 50000) throw Error('crossrefFile');
+  const match = crossrefFileMatcher(rows),
+    changes = [];
+  for (const item of items) {
+    let hit;
+    try {
+      hit = match(describe(item));
+    } catch {
+      continue;
+    }
+    if (!hit) continue;
+    const before = item.getField('extra');
+    const after = writeCounts(
+      before,
+      [{ source: 'Crossref', count: hit.count, date: day() }],
+      pref('history')
+    );
+    if (before !== after) changes.push({ item, before, after, work: describe(item) });
+  }
+  if (!changes.length) throw Error('crossrefFile');
+  if (!cancelled()) await preview(win, changes, items.length, 'Crossref', cancelled, requestStop);
 }
 
 async function update(win: any, items: Item[], mode: Mode, automatic: boolean) {
   const ctx = settings();
-  const progress = automatic ? null : new Zotero.ProgressWindow({ window: win });
+  const meter = !automatic && items.length > 1 ? batchProgress(win, items.length, requestStop) : null;
+  const progress = automatic || meter ? null : new Zotero.ProgressWindow({ window: win });
+  const get = ctx.get;
+  let currentSource = '';
+  ctx.get = async (source, url, headers) => {
+    currentSource = source;
+    meter?.show(completed, matched, title, source);
+    return get(source, url, headers);
+  };
   const issues = new Set<string>();
   let completed = 0,
     matched = 0,
@@ -110,12 +162,37 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean) {
   const title = tr('更新被引次数', 'Update citations');
   progress?.show();
   try {
+    const block = 40;
+    let batch = new Map<string, any[]>();
     for (const item of items) {
       if (cancelled()) break;
+      if (items.length > 1 && completed % block === 0 && (mode === 'smart' || mode === 'Crossref')) {
+        batch = new Map();
+        try {
+          const dois = items
+            .slice(completed, completed + block)
+            .map(describe)
+            .filter((w) => w.doi && order(w, mode, ctx)[0] === 'Crossref')
+            .map((w) => w.doi);
+          if (dois.length >= 2) batch = await crossrefBatch(dois, ctx.get);
+        } catch (err: any) {
+          if (err.message === 'throttle' || err.message === 'access') issues.add(err.message);
+        }
+        if (cancelled()) break;
+      }
       progress?.changeHeadline(title + '  ' + (completed + 1) + ' / ' + items.length);
       try {
         const work = describe(item);
-        const result = await lookup(work, mode, ctx, day(), cancelled);
+        currentSource = order(work, mode, ctx)[0] || '';
+        meter?.show(completed, matched, title, currentSource);
+        const cached = currentSource === 'Crossref' ? matchCrossrefDOI(work, batch) : undefined;
+        const result = cached
+          ? {
+              entries: [{ source: cached.source, count: cached.count, date: day() }],
+              candidates: [],
+              issues: [],
+            }
+          : await lookup(work, mode, ctx, day(), cancelled);
         if (cancelled()) break;
         let entries = result.entries;
         if (!entries.length && result.candidates.length && items.length === 1 && !automatic) {
@@ -137,8 +214,12 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean) {
         issues.add(err.message);
       }
       completed++;
+      meter?.show(completed, matched, title, currentSource);
+      if (meter && completed % 10 === 0) await Zotero.Promise.delay(16);
     }
   } finally {
+    const warnings = [...issues].map(explain).join(' · ');
+    meter?.finish(completed, matched, cancelled(), warnings || currentSource);
     if (progress) {
       progress.changeHeadline(
         (cancelled() ? explain('cancel') : tr('已匹配', 'Matched')) +
@@ -168,7 +249,9 @@ export async function run(win: any, selection: Item[], action: Action, automatic
     switch (action) {
       case 'restore':
       case 'migrate':
-        return await migrateSelected(win, items, action === 'restore', cancelled);
+        return await migrateSelected(win, items, action === 'restore', cancelled, requestStop);
+      case 'crossrefFile':
+        return await importCrossref(win, items);
       case 'import':
         return await importTable(win, items);
       case 'viewer':
@@ -197,7 +280,8 @@ function registerMenu(id: string) {
         ctx.setEnabled(action === 'cancel' ? running : !running && (!single || ctx.items.length === 1));
         if (action === 'cancel') ctx.setVisible(running);
       },
-      onCommand: (_: unknown, ctx: any) => void run(ctx.menuElem.ownerGlobal, ctx.items, action),
+      onCommand: (_: unknown, ctx: any) =>
+        void run(ctx.menuElem.ownerDocument?.defaultView || Zotero.getMainWindow(), ctx.items, action),
     };
   }
   return Zotero.MenuManager.registerMenu({
@@ -224,6 +308,7 @@ function registerMenu(id: string) {
           command(tr('录入知网被引次数…', 'Enter CNKI count…'), 'manual', true),
           command(tr('导入剪贴板中的知网表格…', 'Import CNKI table from clipboard…'), 'import'),
           { menuType: 'separator' },
+          command(tr('导入 Crossref JSON…', 'Import Crossref JSON…'), 'crossrefFile'),
           command(tr('预览并迁移旧格式…', 'Preview legacy migration…'), 'migrate'),
           command(tr('从迁移备份恢复…', 'Restore migration backup…'), 'restore'),
         ],
@@ -298,6 +383,7 @@ export async function start({ id }: { id: string }) {
 }
 export function stop() {
   stopped = true;
+  removeProgress();
   clearInterval(timer);
   clearTimeout(deferred);
   queue.clear();

@@ -1,4 +1,4 @@
-pref('extensions.citationplus.preferred', 'OpenAlex');
+pref('extensions.citationplus.preferred', 'Crossref');
 pref('extensions.citationplus.chinese', 'CNKI');
 pref('extensions.citationplus.title', true);
 pref('extensions.citationplus.shareChinese', false);

@@ -67,6 +67,14 @@ if (process.env.CCP_LAYOUT_ONLY==='1') {
   }
   assert.equal(r.layout.after.labels.filter(s=>s==='Cited by').length,1);
   assert.ok(!r.layout.after.labels.includes('Citations'));
+  console.log(r.progress);
+  assert.equal(r.pref,'Crossref');
+  assert.equal(r.progress.calls,2);
+  assert.match(r.progress.running[0],/0 \/ 2.*Crossref.*Cancel/);
+  assert.ok(r.progress.running[1] > 200 && r.progress.running[2] > 50 && r.progress.running[5]);
+  assert.match(r.progress.done[0],/100%.*2 \/ 2.*Updated 2.*Skipped 0/);
+  assert.match(r.progress.cancel[0],/Cancelled.*0 \/ 2/);
+  assert.deepEqual(r.progress.values,['10','11']);
   process.exit(0);
 }
 assert.equal(r.paneTest[0],'CNKI');

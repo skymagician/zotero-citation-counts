@@ -1,7 +1,10 @@
-import type { Candidate, Item } from '../core/model.ts';
+import { describe } from '../core/model.ts';
+import type { Candidate, Item, Work } from '../core/model.ts';
 import { migrate } from '../storage/extra.ts';
 
-export const tr = (zh: string, en: string): string => (Zotero.locale.startsWith('zh') ? zh : en);
+import { tr } from './locale.ts';
+import { batchProgress } from './progress.ts';
+export { tr };
 export const name = 'Citation Counts Plus';
 export const notify = (win: any, message: string) => Services.prompt.alert(win, name, message);
 export const confirm = (win: any, message: string): boolean =>
@@ -24,6 +27,10 @@ export function explain(key: string) {
     needLink: ['缺少知网链接或标识符', 'Missing CNKI link or identifiers'],
     ambiguous: ['匹配不确定，请单独手动匹配', 'Uncertain result. Match individually.'],
     disabled: ['没有启用适合的来源', 'No eligible index enabled'],
+    crossrefFile: [
+      '没有可匹配的 Crossref 结果，请选择含 DOI 的作品列表。',
+      'No matching Crossref works. Choose a JSON list containing DOIs.',
+    ],
     table: [
       '请先复制包含表头的知网表格，需要被引列和题名、ISBN 或 DOI 列。',
       'Copy a CNKI table including headers for the count and title, ISBN or DOI.',
@@ -89,13 +96,14 @@ export async function save(item: Item, before: string, after: string) {
   }
 }
 
-type Change = { item: Item; before: string; after: string };
+type Change = { item: Item; before: string; after: string; work?: Work };
 export async function preview(
   win: any,
   changes: Change[],
   total: number,
-  mode: 'migrate' | 'restore' | 'import',
-  cancelled: () => boolean
+  mode: 'migrate' | 'restore' | 'import' | 'Crossref',
+  cancelled: () => boolean,
+  stop?: () => void
 ) {
   if (!changes.length) return notify(win, explain(mode === 'restore' ? 'backup' : 'none'));
   const action =
@@ -103,7 +111,9 @@ export async function preview(
       ? tr('迁移并备份', 'Migrate with backup')
       : mode === 'restore'
         ? tr('恢复', 'Restore')
-        : tr('导入知网数据', 'Import CNKI counts');
+        : mode === 'Crossref'
+          ? tr('导入 Crossref 被引次数', 'Import Crossref counts')
+          : tr('导入知网数据', 'Import CNKI counts');
   const lines = changes.slice(0, 6).map((c) => {
     const next = c.after
       .split(/\r?\n/)
@@ -128,10 +138,15 @@ export async function preview(
         )
       : '');
   if (!confirm(win, msg)) return;
-  let done = 0;
-  for (const { item, before, after } of changes) {
+  let done = 0,
+    processed = 0;
+  const meter =
+    stop && changes.length > 1 && win?.document ? batchProgress(win, changes.length, stop) : null;
+  for (const { item, before, after, work } of changes) {
+    meter?.show(processed, done, action, tr('正在写入 Extra', 'Saving Extra'));
     if (cancelled()) break;
     try {
+      if (work && JSON.stringify(work) !== JSON.stringify(describe(item))) throw Error('stale');
       if (mode === 'migrate') {
         const file = backupPath(item);
         await IOUtils.makeDirectory(PathUtils.parent(file), {
@@ -145,6 +160,12 @@ export async function preview(
     } catch {
       /* Report failures in the final tally, never overwrite concurrent edits. */
     }
+    processed++;
+    if (meter && processed % 10 === 0) await Zotero.Promise.delay(16);
+  }
+  if (meter) {
+    meter.finish(processed, done, cancelled(), action);
+    return;
   }
   notify(win, tr('已完成 ', 'Saved ') + done + ' / ' + changes.length);
 }
@@ -158,7 +179,8 @@ export async function migrateSelected(
   win: any,
   items: Item[],
   restore: boolean,
-  cancelled: () => boolean
+  cancelled: () => boolean,
+  stop?: () => void
 ) {
   const changes: Change[] = [];
   for (const item of items) {
@@ -175,5 +197,5 @@ export async function migrateSelected(
     } else after = migrate(before);
     if (before !== after) changes.push({ item, before, after });
   }
-  return preview(win, changes, items.length, restore ? 'restore' : 'migrate', cancelled);
+  return preview(win, changes, items.length, restore ? 'restore' : 'migrate', cancelled, stop);
 }
