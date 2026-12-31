@@ -97,7 +97,7 @@ export function network(cancelled: () => boolean, verify?: Access, stop?: () => 
       return text;
     } catch (err: any) {
       if (err instanceof ConfirmedCount) throw err;
-      if (source === 'CNKI' && verify && (err.status === 429 || err.message === 'pause')) {
+      if (source === 'CNKI' && (verify || stop) && (err.status === 429 || err.message === 'pause')) {
         stop?.();
         throw Error(err.status === 429 ? 'throttle' : 'pause');
       }

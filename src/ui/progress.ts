@@ -70,7 +70,7 @@ export function batchProgress(win: Window, total: number, stop: () => void) {
   panel.append(heading, track, numbers, footer);
   (doc.body || doc.documentElement).appendChild(panel);
   current = panel;
-  const show = (done: number, saved: number, stage: string, source = '') => {
+  const show = (done: number, saved: number, stage: string, source = '', pending = 0) => {
     const pct = Math.floor((100 * done) / total);
     label.textContent = stage;
     percent.textContent = pct + '%';
@@ -85,14 +85,22 @@ export function batchProgress(win: Window, total: number, stop: () => void) {
       saved +
       '　·　' +
       tr('跳过 ', 'Skipped ') +
-      (done - saved);
+      Math.max(0, done - saved - pending) +
+      (pending ? '　·　' + tr('待重试 ', 'Retry ') + pending : '');
     detail.textContent = source || 'Citation Counts Plus';
     detail.title = detail.textContent;
   };
   show(0, 0, tr('准备查询', 'Preparing batch'));
   return {
     show,
-    finish(done: number, saved: number, aborted: boolean, summary: string, resumable = false) {
+    finish(
+      done: number,
+      saved: number,
+      aborted: boolean,
+      summary: string,
+      resumable = false,
+      pending = 0
+    ) {
       if (current !== panel) return;
       show(
         done,
@@ -101,9 +109,20 @@ export function batchProgress(win: Window, total: number, stop: () => void) {
           ? tr('已暂停，可继续', 'Paused · resume available')
           : aborted
             ? tr('已取消', 'Cancelled')
-            : tr('处理完成', 'Batch complete'),
-        summary
+            : pending
+              ? tr('有待重试项', 'Retry available')
+              : tr('处理完成', 'Batch complete'),
+        summary,
+        pending
       );
+      if (pending || resumable) {
+        detail.style.whiteSpace = 'normal';
+        detail.textContent = tr(
+          '右键 → 更新被引次数 → 继续上次的批量更新',
+          'Update citation counts → Resume interrupted batch'
+        );
+        if (summary) detail.textContent = summary.split(' · ')[0] + ' · ' + detail.textContent;
+      }
       action.disabled = false;
       action.textContent = tr('关闭', 'Close');
       action.onclick = () => panel.remove();

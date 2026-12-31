@@ -20,7 +20,7 @@ app.id='driver@ccp.test';
 manifest.name='Integration Driver';
 writeFileSync(p+'/driver/manifest.json',JSON.stringify(manifest));
 const driver=readFileSync('tests/zotero/driver.js','utf8').replace('REPLACE_TMP',p);
-const extra=process.env.CCP_LAYOUT_ONLY==='1' ? readFileSync('tests/zotero/columns.js','utf8') : '';
+const extra=process.env.CCP_CNKI_BATCH==='1' ? readFileSync('tests/zotero/cnki.js','utf8') : process.env.CCP_LAYOUT_ONLY==='1' ? readFileSync('tests/zotero/columns.js','utf8') : '';
 writeFileSync(p+'/driver/bootstrap.js',driver+'\n'+extra);
 writeFileSync(p+'/profile/extensions/'+app.id,p+'/driver');
 NODE
@@ -41,7 +41,9 @@ user_pref("intl.locale.requested", "$locale");
 EOF
 "$app" -no-remote -profile "$P/profile" -datadir "$P/data" -skip-bundled-files -skip-feed-updates -debug-text > "$P/log" 2>&1 &
 pid=$!
-for x in $(seq 1 65); do
+limit=65
+if [ "${CCP_CNKI_BATCH:-}" = 1 ]; then limit=255; fi
+for x in $(seq 1 "$limit"); do
   if ! kill -0 "$pid" 2>/dev/null; then break; fi
   sleep 1
 done
@@ -57,6 +59,14 @@ import {readFileSync} from 'node:fs';
 const r=JSON.parse(readFileSync(process.argv[2]+'/out'));
 console.log(JSON.stringify(r.layout || r,null,2));
 assert.equal(r.error,undefined);
+if(r.cnkiBatch){
+  assert.equal(r.cnkiBatch.checked,213);
+  assert.equal(r.cnkiBatch.windows,1);
+  assert.equal(r.cnkiBatch.requests,56);
+  assert.equal(r.cnkiBatch.pending,false);
+  assert.match(r.cnkiBatch.summary,/100%.*213 \/ 213/);
+  process.exit(0);
+}
 assert.equal(r.columns.length,6);
 if (process.env.CCP_LAYOUT_ONLY==='1') {
   for (const [name, state] of Object.entries(r.layout)) {

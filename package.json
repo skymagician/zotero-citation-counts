@@ -1,6 +1,6 @@
 {
   "name": "zotero-citation-counts-plus",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "license": "MPL-2.0",
   "private": true,
   "type": "module",
@@ -11,6 +11,7 @@
     "smoke": "node --experimental-strip-types tests/live.ts",
     "format": "prettier --write 'src/**/*.ts' 'tests/*.ts' 'bin/*.mjs' bootstrap.js prefs.js",
     "test:zotero": "npm run build && bash tests/zotero/run.sh",
+    "test:cnki": "npm run build && CCP_CNKI_BATCH=1 bash tests/zotero/run.sh",
     "test:columns": "npm run build && CCP_LAYOUT_ONLY=1 bash tests/zotero/run.sh"
   },
   "engines": {

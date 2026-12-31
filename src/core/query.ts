@@ -11,6 +11,7 @@ export type Settings = Lookup & {
   chinese: Source;
   enabled: Source[];
   shareChinese: boolean;
+  batchCNKI?: (work: Work) => Promise<Pick<RecordCount, 'count' | 'source'>[]>;
 };
 export function order(work: Work, mode: Mode, ctx: Settings): Source[] {
   if (mode !== 'smart' && mode !== 'choose') return [mode];
@@ -48,6 +49,15 @@ export async function lookup(
   for (const source of sequence) {
     if (cancelled()) break;
     try {
+      if (source === 'CNKI' && ctx.batchCNKI) {
+        const [hit] = await ctx.batchCNKI(work);
+        if (hit) {
+          entries.push({ ...hit, date });
+          break;
+        }
+        issues.push('none');
+        continue;
+      }
       const list = (await search(work, source, ctx)).filter((c) => compatible(work, c));
       const matches = list.filter((c) => linked(work, c));
       const best = matches.length === 1 ? matches[0] : uniqueMatch(work, list);
@@ -71,6 +81,13 @@ export async function lookup(
         break;
       }
       issues.push(e.message);
+      // A provider outage is not a confirmed absence. Retry these entries
+      // later rather than replacing good counts with a different metric.
+      if (
+        source === 'CNKI' &&
+        ['cnkiAccess', 'cnkiThrottle', 'cnkiNetwork', 'cancel'].includes(e.message)
+      )
+        break;
     }
   }
   return { entries, candidates, issues };

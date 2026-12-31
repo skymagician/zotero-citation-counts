@@ -7,6 +7,8 @@ import { lookup, validSource, order } from './core/query.ts';
 import type { Settings, Mode } from './core/query.ts';
 import { citationColumns } from './ui/columns.ts';
 import { viewerPage, resumedPage } from './providers/rendered.ts';
+import { gridBatch } from './providers/cnkiBatch.ts';
+import { batchVerification } from './ui/batchVerify.ts';
 import { verification } from './ui/verify.ts';
 import { checkpoint, pending, remaining } from './core/resume.ts';
 import { writeCounts } from './storage/extra.ts';
@@ -142,11 +144,15 @@ async function importCrossref(win: any, items: Item[]) {
 async function update(win: any, items: Item[], mode: Mode, automatic: boolean, resumed = false) {
   const ctx = settings();
   const interactive = !automatic && (mode === 'CNKI' || mode === 'smart' || mode === 'choose');
-  let checkpointAt: ((done: number) => void) | undefined;
+  const batchMode = (items.length > 1 || resumed) && (mode === 'CNKI' || mode === 'smart');
+  const deferredItems: number[] = [];
+  let checkpointAt: ReturnType<typeof checkpoint> | undefined;
   if (interactive) {
     ctx.get = network(
       cancelled,
-      verification(win, cancelled, requestStop, () => items[completed].getField('title')),
+      batchMode
+        ? undefined
+        : verification(win, cancelled, requestStop, () => items[completed].getField('title')),
       requestStop
     );
     if (
@@ -173,13 +179,37 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
       checkpointAt(0);
     }
   }
-  const meter = !automatic && items.length > 1 ? batchProgress(win, items.length, requestStop) : null;
+  const meter =
+    !automatic && (items.length > 1 || resumed) ? batchProgress(win, items.length, requestStop) : null;
   const progress = automatic || meter ? null : new Zotero.ProgressWindow({ window: win });
   const get = ctx.get;
+  if (batchMode && ctx.title) {
+    ctx.batchCNKI = gridBatch({
+      parse,
+      cancelled,
+      verify: interactive ? batchVerification(win, cancelled) : undefined,
+      upcoming: () =>
+        items
+          .slice(completed + 1, completed + 4)
+          .filter(valid)
+          .map(describe)
+          .filter((w) => !['book', 'bookSection'].includes(w.type) && order(w, mode, ctx)[0] === 'CNKI'),
+      status: (stage, seconds) => {
+        currentSource = 'CNKI';
+        const step =
+          stage === 'lookup'
+            ? tr('后台检索', 'Searching')
+            : stage === 'verify'
+              ? tr('等待验证', 'Verification')
+              : tr('稍后重试', 'Retry in') + ' ' + seconds + 's';
+        meter?.show(completed, matched, title, 'CNKI · ' + step, deferredItems.length);
+      },
+    });
+  }
   let currentSource = '';
   ctx.get = async (source, url, headers) => {
     currentSource = source;
-    meter?.show(completed, matched, title, source);
+    meter?.show(completed, matched, title, source, deferredItems.length);
     if (resumed && source === 'CNKI' && completed === 0) {
       const open = await resumedPage(url);
       if (open && !cancelled()) return open;
@@ -215,7 +245,7 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
       try {
         const work = describe(item);
         currentSource = order(work, mode, ctx)[0] || '';
-        meter?.show(completed, matched, title, currentSource);
+        meter?.show(completed, matched, title, currentSource, deferredItems.length);
         const cached = currentSource === 'Crossref' ? matchCrossrefDOI(work, batch) : undefined;
         const result = cached
           ? {
@@ -229,11 +259,22 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
           break;
         }
         let entries = result.entries;
-        if (!entries.length && result.candidates.length && items.length === 1 && !automatic) {
+        if (
+          !entries.length &&
+          result.candidates.length &&
+          items.length === 1 &&
+          !automatic &&
+          !resumed
+        ) {
           const selected = choose(win, item, result.candidates);
           if (selected) entries = [{ source: selected.source, count: selected.count, date: day() }];
         }
         if (!entries.length) {
+          if (
+            checkpointAt &&
+            result.issues.some((x) => ['cnkiAccess', 'cnkiNetwork', 'cnkiThrottle'].includes(x))
+          )
+            deferredItems.push(completed);
           for (const problem of result.issues) issues.add(problem);
         }
         if (entries.length && !cancelled()) {
@@ -246,17 +287,28 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
         } else if (!result.issues.length) issues.add('none');
       } catch (err: any) {
         issues.add(err.message);
+        if (checkpointAt && err.message === 'save') deferredItems.push(completed);
       }
       completed++;
-      checkpointAt?.(completed);
-      meter?.show(completed, matched, title, currentSource);
+      checkpointAt?.(completed, deferredItems);
+      meter?.show(completed, matched, title, currentSource, deferredItems.length);
       if (meter && completed % 10 === 0) await Zotero.Promise.delay(16);
     }
   } finally {
     const resumable = !!checkpointAt && completed < items.length;
-    if (resumable) issues.add('resume');
-    const warnings = [...issues].map(explain).join(' · ');
-    meter?.finish(completed, matched, cancelled(), warnings || currentSource, resumable);
+    if (resumable || deferredItems.length) issues.add('resume');
+    const warnings = [...issues]
+      .sort((a, b) => Number(b.startsWith('cnki')) - Number(a.startsWith('cnki')))
+      .map(explain)
+      .join(' · ');
+    meter?.finish(
+      completed,
+      matched,
+      cancelled(),
+      warnings || currentSource,
+      resumable,
+      deferredItems.length
+    );
     if (progress) {
       progress.changeHeadline(
         (resumable

@@ -35,8 +35,19 @@ export function decode(raw: unknown): Batch | undefined {
 export const pending = () => decode(Zotero.Prefs.get(pref, true));
 export function checkpoint(mode: Batch['mode'], items: Item[]) {
   const keys = items.map((i) => [i.libraryID, i.key]);
-  return (cursor: number) =>
-    Zotero.Prefs.set(pref, cursor >= keys.length ? '' : JSON.stringify({ mode, keys, cursor }), true);
+  return (cursor: number, deferred: number[] = []) => {
+    const remainingKeys = deferred.length
+      ? [...deferred.map((i) => keys[i]), ...keys.slice(cursor)]
+      : keys;
+    const position = deferred.length ? 0 : cursor;
+    Zotero.Prefs.set(
+      pref,
+      position >= remainingKeys.length
+        ? ''
+        : JSON.stringify({ mode, keys: remainingKeys, cursor: position }),
+      true
+    );
+  };
 }
 export async function remaining(batch: Batch) {
   const items: Item[] = [];
