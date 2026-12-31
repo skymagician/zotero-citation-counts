@@ -51,8 +51,11 @@ test('Extra preserves repeated CSL fields, colons, blank lines, notes and CRLF',
   const raw =
     'Original Author: Li\r\nOriginal Author: Han\r\nDOI: 10.1000/a:b\r\nCNKICite: 11\r\n\r\nnotes: private\r\nhello';
   const out = writeCounts(raw, updates);
-  assert.ok(out.startsWith('Original Author: Li\r\nOriginal Author: Han\r\nDOI: 10.1000/a:b\r\n'));
-  assert.ok(out.endsWith('\r\n\r\nnotes: private\r\nhello'));
+  assert.equal(
+    out,
+    'Citation Count: 23\r\nCitation Source: OpenAlex\r\nCitation Updated: 2026-12-30\r\n' +
+      raw.replace('CNKICite: 11\r\n', '')
+  );
   assert.equal(keyValue(out, 'Citation Source'), 'OpenAlex');
   assert.equal(readCount(out), 23);
   assert.equal(readCount(out, 'CNKI'), undefined);
@@ -62,6 +65,33 @@ test('Extra preserves repeated CSL fields, colons, blank lines, notes and CRLF',
   assert.equal(
     readCount(writeCounts(out, [{ source: 'Crossref', count: 1, date: d }]), 'OpenAlex'),
     undefined
+  );
+});
+test('updates and cleanup put the current result first without moving unrelated lines', () => {
+  const raw = [
+    'Citation Key: Example2025',
+    'Citation Updated: ' + d,
+    'Original Date: 2021',
+    'Citation Count: 23',
+    '',
+    'Personal note',
+    'Citation Source: OpenAlex',
+    'Altmetric: 5',
+    '',
+  ].join('\n');
+  const rest = 'Citation Key: Example2025\nOriginal Date: 2021\n\nPersonal note\nAltmetric: 5\n';
+  const first = 'Citation Count: 23\nCitation Source: OpenAlex\nCitation Updated: ' + d + '\n' + rest;
+  assert.equal(migrate(raw), first);
+  assert.equal(migrate(first), first);
+  assert.equal(writeCounts(raw, updates), first);
+  assert.equal(writeCounts(raw, []), raw);
+  assert.equal(
+    writeCounts(first, [{ source: 'Crossref', count: 0, date: d }]),
+    'Citation Count: 0\nCitation Source: Crossref\nCitation Updated: ' + d + '\n' + rest
+  );
+  assert.equal(
+    migrate(rest + 'CNKICite: 7'),
+    'Citation Count: 7\nCitation Source: CNKI\n' + rest.slice(0, -1)
   );
 });
 test('migration picks one latest count and never reinterprets free text', () => {

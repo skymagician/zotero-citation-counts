@@ -86,19 +86,21 @@ Rows match by DOI, book ISBN or title with first author and year. The importer s
 
 ## What gets saved
 
-A successful lookup replaces the previous result in **Extra** using three custom fields in [Zotero's colon-separated format](https://www.zotero.org/support/kb/item_types_and_fields#citing_fields_from_extra). The fields are specific to this plugin.
+A successful lookup or import puts the latest result at the **top of Extra** using three custom fields in [Zotero's colon-separated format](https://www.zotero.org/support/kb/item_types_and_fields#citing_fields_from_extra). The fields are specific to this plugin.
 
 ```text
 Citation Count: 128
 Citation Source: Crossref
 Citation Updated: 2026-12-30
+Original Date: 1981
+Personal note
 ```
 
-Switching sources replaces all three lines, including when the new count is zero. A failed or ambiguous lookup leaves the old result in place. Unrelated Extra fields are preserved.
+Switching sources replaces all three lines, including when the new count is zero. A failed or ambiguous lookup leaves the old result in place. Other fields and notes keep their relative order below the citation fields.
 
 ### Clean up older formats
 
-**Preview citation cleanup…** runs locally. It recognizes older counts with dates, per-source fields, `CNKICite` and timestamped `GSCC` entries. It keeps the most recent dated result, preferring the main count in a tie, and leaves an unknown date unset. Cleanup removes obsolete source details, `Citation History` and invalid placeholders while preserving other notes and repeated CSL author fields.
+To move an existing result to the top without a new lookup, select the items and choose **Update citation counts → Preview citation cleanup…**. Review the proposed changes before confirming. Cleanup runs locally. It recognizes older counts with dates, per-source fields, `CNKICite` and timestamped `GSCC` entries. It keeps the most recent dated result, preferring the main count in a tie, and leaves an unknown date unset. Cleanup removes obsolete source details, `Citation History` and invalid placeholders while preserving other notes and repeated CSL author fields.
 
 Before cleanup the plugin saves one plain-text backup per item under `citation-counts-plus/cleanup-<libraryID>-<itemKey>.json` in the Zotero profile. **Restore citation backup…** restores the last cleanup only if Extra has stayed unchanged since then. Regular lookups and imports do not create cleanup backups.
 

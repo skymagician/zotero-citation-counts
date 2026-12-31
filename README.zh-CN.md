@@ -2,7 +2,7 @@
 
 [English](README.md) · [下载最新版](https://github.com/skymagician/zotero-citation-counts/releases/latest)
 
-Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.2.5，已用 macOS 上的 Zotero 11.0.1 Beta 中英文界面实测。Zotero 10 及其他操作系统尚未实机验证。
+Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.2.6，已用 macOS 上的 Zotero 11.0.1 Beta 中英文界面实测。Zotero 10 及其他操作系统尚未实机验证。
 
 <img src="docs/library-en.png" width="683" alt="在 Zotero 列表中按被引次数降序排列的示例文献">
 
@@ -74,19 +74,21 @@ OpenAlex 可以使用启用的 Crossref 将 ISBN 解析为经核对的 DOI。Cro
 
 ## Extra 及旧格式
 
-每个键单独一行，按 [Zotero Extra 的冒号惯例](https://www.zotero.org/support/kb/item_types_and_fields#citing_fields_from_extra)保存。以下为插件自定义字段示例，不属于官方定义的 CSL 变量。
+成功查询或导入后，被引字段按计数、来源、更新日期的顺序排在 **Extra 最上方**。其他字段和备注保留原有相对顺序。每个键单独一行，按 [Zotero Extra 的冒号惯例](https://www.zotero.org/support/kb/item_types_and_fields#citing_fields_from_extra)保存。示例中的前三行是插件自定义字段，不属于官方定义的 CSL 变量。
 
 ```text
 Citation Count: 128
 Citation Source: Crossref
 Citation Updated: 2026-12-30
+Original Date: 1981
+个人备注
 ```
 
 插件只写这三个字段。切换来源时，新结果整组替换旧结果，包括数据库明确返回的 0。查询失败、取消或无法可靠匹配时，原值保留。隐藏的分来源列只在当前结果属于该来源时显示数值。历史设置和重复查询所有来源的菜单已移除。
 
 ### 清理旧字段与撤销
 
-选中条目，选择「更新被引次数 → 预览并清理引用字段…」。此操作在本机处理。插件读取旧主字段、各来源的计数与日期、原版带日期的计数、知网的 `CNKICite` 和带时间戳的旧版 `GSCC`，优先采用日期最新的一组。同日以主字段为准。没有原始日期的记录不补造日期。清理会移除旧的来源明细、`Citation History` 和无效占位符 `CNKICite: (`。其他 Extra 字段、普通备注与重复的 CSL 作者键保留。
+已有记录也可以在本地置顶，无需重新查询。选中条目，选择「更新被引次数 → 预览并清理引用字段…」，核对预览后确认。插件读取旧主字段、各来源的计数与日期、原版带日期的计数、知网的 `CNKICite` 和带时间戳的旧版 `GSCC`，优先采用日期最新的一组。同日以主字段为准。没有原始日期的记录不补造日期。清理会移除旧的来源明细、`Citation History` 和无效占位符 `CNKICite: (`。其他 Extra 字段、普通备注与重复的 CSL 作者键保留。
 
 清理前的 Extra 以明文保存在 Zotero 本机配置目录下的 `citation-counts-plus/cleanup-库编号-条目键.json`。每条保留最近一次清理备份，与 0.1.2 的迁移备份分开。选中对应条目，选择「恢复引用字段备份…」可撤销上次清理。若清理后 Extra 有变动，恢复操作会跳过该条目。备份不包含一般查询或导入前的记录。
 

@@ -83,9 +83,10 @@ test('import only matching selected items, after preview; preserve zero counts',
   approval = true;
   await run(null, [item, other], 'import');
   assert.equal(other.getField('extra'), 'CNKICite: 33');
-  assert.match(item.getField('extra'), /Original Date: 1981\nCitation Count: 0/);
-  assert.doesNotMatch(item.getField('extra'), /CNKICite/);
-  assert.match(item.getField('extra'), /Citation Source: CNKI/);
+  assert.match(
+    item.getField('extra'),
+    /^Citation Count: 0\nCitation Source: CNKI\nCitation Updated: \d{4}-\d\d-\d\d\nOriginal Date: 1981$/
+  );
 });
 test('cleanup includes an editable dataset, preserves prior migration backups and keeps zero', async () => {
   const extra = 'Crossref Citations: 0\nCrossref Citations Updated: 2026-09-10\nNotes: stay';
@@ -97,7 +98,29 @@ test('cleanup includes an editable dataset, preserves prior migration backups an
   await run(null, [item], 'migrate');
   assert.equal(files.get(old), 'previous backup');
   assert.ok(files.has('test/citation-counts-plus/cleanup-1-DATASET.json'));
-  assert.match(item.getField('extra'), /Notes: stay\nCitation Count: 0\nCitation Source: Crossref/);
+  assert.equal(
+    item.getField('extra'),
+    'Citation Count: 0\nCitation Source: Crossref\nCitation Updated: 2026-09-10\nNotes: stay'
+  );
   await run(null, [item], 'restore');
   assert.equal(item.getField('extra'), extra);
+});
+test('cleanup previews and backs up a position-only change and can restore the exact old order', async () => {
+  const result = 'Citation Count: 19\nCitation Source: OpenAlex\nCitation Updated: 2025-01-01';
+  const before = 'Original Date: 1981\n' + result + '\nPersonal note';
+  const after = result + '\nOriginal Date: 1981\nPersonal note';
+  const item = fake({ extra: before }, 'REORDER1');
+  const backup = 'test/citation-counts-plus/cleanup-1-REORDER1.json';
+  approval = false;
+  await run(null, [item], 'migrate');
+  assert.match(preview, /Citation Count: 19/);
+  assert.equal(item.getField('extra'), before);
+  assert.equal(files.has(backup), false);
+  approval = true;
+  await run(null, [item], 'migrate');
+  assert.equal(item.getField('extra'), after);
+  await run(null, [item], 'migrate');
+  assert.deepEqual(JSON.parse(files.get(backup)!), { before, after });
+  await run(null, [item], 'restore');
+  assert.equal(item.getField('extra'), before);
 });

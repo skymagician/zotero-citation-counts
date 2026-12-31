@@ -48,8 +48,7 @@ function parseExtra(extra: string) {
   const lines: string[] = [],
     legacyEntries: Stored[] = [];
   const fields = new Map<string, string[]>();
-  let malformedCNKI = false,
-    position: number | undefined;
+  let malformedCNKI = false;
   for (const line of extra ? extra.split(/\r?\n/) : []) {
     const i = line.indexOf(':');
     const key = i > 0 ? line.slice(0, i).trim().toLowerCase() : '';
@@ -58,7 +57,6 @@ function parseExtra(extra: string) {
       if (key === 'cnkicite' && value === '(') malformedCNKI = true;
       if (!fields.has(key)) fields.set(key, []);
       fields.get(key)!.push(value);
-      if (key === 'citation count') position ??= lines.length;
     } else {
       const entry = oldCount(line) || scholar(line);
       if (entry) legacyEntries.push(entry);
@@ -91,15 +89,10 @@ function parseExtra(extra: string) {
     undefined
   );
   const render = (entry?: Stored) => {
-    const result = lines.slice();
-    if (entry) {
-      let i = 0;
-      while (i < (position ?? result.length) && /^[^:\n]+:/.test(result[i])) i++;
-      const block = ['Citation Count: ' + entry.count, 'Citation Source: ' + entry.source];
-      if (entry.date) block.push('Citation Updated: ' + entry.date);
-      result.splice(i, 0, ...block);
-    }
-    return result.join(eol);
+    if (!entry) return lines.join(eol);
+    const block = ['Citation Count: ' + entry.count, 'Citation Source: ' + entry.source];
+    if (entry.date) block.push('Citation Updated: ' + entry.date);
+    return block.concat(lines).join(eol);
   };
   return {
     latest,
