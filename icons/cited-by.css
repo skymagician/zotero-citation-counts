@@ -1,0 +1,34 @@
+/* Loaded and removed with the plugin. Only style this column. */
+.virtualized-table-header > .cell:has(> .label .ccp-cited-by) {
+  container: ccp-cited-by / inline-size;
+  padding-inline: 0;
+  justify-content: center;
+}
+.virtualized-table-header .label:has(.ccp-cited-by) {
+  flex: none;
+  padding: 0;
+}
+.ccp-cited-by {
+  display: block;
+}
+.virtualized-table-header .label:has(.ccp-cited-by) + .sort-indicator {
+  margin: 0;
+  margin-inline-start: 2px;
+}
+
+/* At the 18px minimum the icon and native chevron fit in a vertical stack. */
+@container ccp-cited-by (width < 30px) {
+  .virtualized-table-header .label:has(+ .sort-indicator) .ccp-cited-by {
+    width: 14px;
+    height: 14px;
+  }
+  .virtualized-table-header .label:has(.ccp-cited-by):has(+ .sort-indicator) {
+    margin-bottom: 8px;
+  }
+  .virtualized-table-header .label:has(.ccp-cited-by) + .sort-indicator {
+    position: absolute;
+    inset-inline-start: calc(50% - 4px);
+    top: calc(50% + 3px);
+    margin: 0;
+  }
+}

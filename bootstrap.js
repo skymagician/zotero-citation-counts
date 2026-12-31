@@ -9,5 +9,9 @@ function shutdown(data, reason) {
 }
 function install() {}
 function uninstall() {}
-function onMainWindowLoad() {}
-function onMainWindowUnload() {}
+function onMainWindowLoad({ window }) {
+  CitationCountsPlus.setupWindow(window);
+}
+function onMainWindowUnload({ window }) {
+  CitationCountsPlus.closeWindow(window);
+}

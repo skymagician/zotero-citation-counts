@@ -5,7 +5,7 @@ import { uniqueMatch } from './core/matcher.ts';
 import { network, parse } from './core/network.ts';
 import { lookup, validSource, order } from './core/query.ts';
 import type { Settings, Mode } from './core/query.ts';
-import { citationColumns } from './ui/columns.ts';
+import { attachHeader, citationColumns, detachHeader } from './ui/columns.ts';
 import { viewerPage, resumedPage } from './providers/rendered.ts';
 import { gridBatch } from './providers/cnkiBatch.ts';
 import { batchVerification } from './ui/batchVerify.ts';
@@ -36,6 +36,7 @@ let running = false,
 let menuID: string, paneID: string, observer: string;
 let timer: ReturnType<typeof setInterval>, deferred: ReturnType<typeof setTimeout>;
 const columnKeys: string[] = [];
+let pluginRoot = '';
 let viewer: any;
 let viewerItem: number | undefined;
 const cancelled = () => stopped || cancel;
@@ -438,6 +439,13 @@ function registerMenu(id: string) {
   });
 }
 
+export function setupWindow(win: Window) {
+  attachHeader(win.document, pluginRoot);
+}
+export function closeWindow(win: Window) {
+  detachHeader(win.document);
+}
+
 function registerColumns(id: string, rootURI: string) {
   for (const options of citationColumns(id, Zotero.locale, rootURI)) {
     const key = Zotero.ItemTreeManager.registerColumn(options);
@@ -479,6 +487,8 @@ export async function start({ id, rootURI }: { id: string; rootURI: string }) {
   stopped = false;
   menuID = registerMenu(id);
   if (!menuID) throw Error('Menu registration failed');
+  pluginRoot = rootURI;
+  for (const win of Zotero.getMainWindows()) setupWindow(win);
   registerColumns(id, rootURI);
   paneID = await Zotero.PreferencePanes.register({
     pluginID: id,
@@ -511,6 +521,8 @@ export function stop() {
   queue.clear();
   if (observer) Zotero.Notifier.unregisterObserver(observer);
   if (menuID) Zotero.MenuManager.unregisterMenu(menuID);
+  pluginRoot = '';
+  for (const win of Zotero.getMainWindows()) closeWindow(win);
   for (const key of columnKeys.splice(0)) Zotero.ItemTreeManager.unregisterColumn(key);
   if (paneID) Zotero.PreferencePanes.unregister(paneID);
   viewer = undefined;

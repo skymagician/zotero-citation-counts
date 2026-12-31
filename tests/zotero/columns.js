@@ -21,7 +21,7 @@ async function inspectColumns(win) {
     const h = head.getBoundingClientRect(),
       c = cell.getBoundingClientRect();
     const label = head.querySelector('.label');
-    const icon = label.querySelector('.icon-bg');
+    const icon = label.querySelector('.ccp-cited-by');
     if (!icon) throw Error('Missing native @ icon');
     icon.dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true }));
     cell.dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true }));
@@ -32,9 +32,12 @@ async function inspectColumns(win) {
       return mid(range.getBoundingClientRect());
     };
     return {
-      labels: header.map((e) => e.querySelector('.label')?.title || e.textContent),
-      hover: label.title,
-      icon: win.getComputedStyle(icon).backgroundImage.includes('icons/cited-by.svg'),
+      labels: header.map(
+        (e) =>
+          e.querySelector('.ccp-cited-by')?.title || e.querySelector('.label')?.title || e.textContent
+      ),
+      hover: icon.title,
+      icon: icon.src.endsWith('icons/cited-by.svg'),
       iconWidth: icon.getBoundingClientRect().width,
       padding: win.getComputedStyle(cell).paddingInlineStart,
       countHover: cell.title,
@@ -50,7 +53,7 @@ async function inspectColumns(win) {
   await wait();
   const initial = measure();
   const image = new win.Image();
-  image.src = own.iconPath;
+  image.src = document.querySelector('.ccp-cited-by').src;
   await image.decode();
   if (image.naturalWidth !== 16) throw Error('Failed to load @ asset');
   const old = manager.registerColumn({
@@ -66,6 +69,73 @@ async function inspectColumns(win) {
   manager.unregisterColumn(old);
   await wait();
   const after = measure();
+  const view = win.ZoteroPane.itemsView;
+  const samples = new Map([[row.id, 634]]);
+  for (const n of [2, 10, 0, null, 1356]) {
+    const item = new Zotero.Item('journalArticle');
+    item.setField('title', 'Sort sample ' + samples.size);
+    if (n !== null) item.setField('extra', 'Citation Count: ' + n + '\nCitation Source: Crossref');
+    await item.saveTx();
+    samples.set(item.id, n);
+  }
+  await wait();
+  const headFor = (key) =>
+    document.querySelector('.virtualized-table-header > .cell.' + win.CSS.escape(key));
+  async function clickHeader(key) {
+    const el = headFor(key).querySelector('.ccp-cited-by, .label');
+    const rect = el.getBoundingClientRect();
+    const coords = {
+      bubbles: true,
+      button: 0,
+      clientX: rect.x + rect.width / 2,
+      clientY: rect.y + rect.height / 2,
+    };
+    for (const type of ['mousedown', 'mouseup', 'click'])
+      el.dispatchEvent(new win.MouseEvent(type, coords));
+    await wait();
+    const head = headFor(own.dataKey);
+    const icon = head.querySelector('.ccp-cited-by').getBoundingClientRect();
+    const header = head.getBoundingClientRect();
+    const arrow = head.querySelector('.sort-indicator');
+    const rectA = arrow?.getBoundingClientRect();
+    const arrowStyle = arrow && win.getComputedStyle(arrow);
+    const prefs = view.tree.props.getColumnPrefs();
+    const inside = (r) =>
+      r.width > 0 &&
+      r.height > 0 &&
+      r.left >= header.left &&
+      r.right <= header.right &&
+      r.top >= header.top &&
+      r.bottom <= header.bottom;
+    const order = [...samples.keys()]
+      .sort((a, b) => view.getRowIndexByID(a) - view.getRowIndexByID(b))
+      .map((k) => samples.get(k));
+    const empty = [...samples.keys()].find((k) => samples.get(k) === null);
+    return {
+      sorted: view.getSortField() === key,
+      direction: view.getSortDirection(),
+      arrow: arrow?.classList.contains('ascending') ? 'up' : arrow ? 'down' : 'none',
+      visible:
+        inside(icon) &&
+        (!arrow || (inside(rectA) && (icon.right <= rectA.left || icon.bottom <= rectA.top))),
+      width: header.width,
+      iconWidth: icon.width,
+      stored: prefs[own.dataKey]?.sortDirection ?? null,
+      rotated: !!arrowStyle && arrowStyle.transform !== 'none',
+      painted: !!arrowStyle && arrowStyle.backgroundImage !== 'none',
+      order,
+      missing: own.renderCell(
+        0,
+        manager.getCustomCellData(Zotero.Items.get(empty), own.dataKey),
+        { className: 'ccp' },
+        false,
+        document
+      ).textContent,
+    };
+  }
+  const descending = await clickHeader(own.dataKey);
+  const ascending = await clickHeader(own.dataKey);
+  const cleared = await clickHeader('title');
   // Exercise the native column model in this disposable profile. The attachment
   // icon between Creator and Cited by has a fixed width and must be skipped.
   const tree = win.ZoteroPane.itemsView.tree;
@@ -95,9 +165,22 @@ async function inspectColumns(win) {
   tree._handleResizerDragStop(drag);
   await wait();
   const narrow = measure();
+  // A real mouseup after a drag clears the table's click suppression flag.
+  target.dispatchEvent(new win.MouseEvent('mouseup', { bubbles: true }));
+  const narrowSort = await clickHeader(own.dataKey);
+  const narrowAscending = await clickHeader(own.dataKey);
+  await clickHeader('title');
   const resized = resize(own.dataKey, 30);
   const unrelated = resize('firstCreator', 10);
-  return { initial, both, after, narrow, resized, unrelated };
+  return {
+    initial,
+    both,
+    after,
+    narrow,
+    resized,
+    unrelated,
+    sorting: { descending, ascending, cleared, narrowSort, narrowAscending },
+  };
 }
 
 // Use two synthetic records in an isolated profile. Hold the HTTP response

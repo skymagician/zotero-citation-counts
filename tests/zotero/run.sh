@@ -69,7 +69,8 @@ if(r.cnkiBatch){
 }
 assert.equal(r.columns.length,6);
 if (process.env.CCP_LAYOUT_ONLY==='1') {
-  for (const [name, state] of Object.entries(r.layout)) {
+  const { sorting, ...layout } = r.layout;
+  for (const [name, state] of Object.entries(layout)) {
     assert.equal(state.cells,state.labels.length);
     assert.equal(new Set(state.labels.filter(Boolean)).size,state.labels.filter(Boolean).length);
     assert.ok(state.offset<1 && state.delta<1 && state.iconOffset<1);
@@ -83,6 +84,25 @@ if (process.env.CCP_LAYOUT_ONLY==='1') {
       assert.ok(state.textOffset < 1 && !state.clipped);
       assert.equal(state.width,['resized','unrelated'].includes(name) ? 48 : 36);
     }
+  }
+  for (const [name, state] of Object.entries(sorting)) {
+    assert.ok(state.sorted && state.visible, name);
+    assert.equal(state.missing, '');
+    const narrow = name.startsWith('narrow');
+    assert.equal(state.width, narrow ? 18 : 36);
+    assert.equal(state.iconWidth, narrow ? 14 : 16);
+    if (name === 'cleared') {
+      assert.equal(state.arrow, 'none');
+      assert.equal(state.stored, null);
+      continue;
+    }
+    const asc = name === 'ascending' || name === 'narrowAscending';
+    assert.ok(state.painted);
+    assert.equal(state.rotated, asc);
+    assert.equal(state.stored, state.direction);
+    assert.equal(state.direction, asc ? 1 : -1);
+    assert.equal(state.arrow, asc ? 'up' : 'down');
+    assert.deepEqual(state.order, asc ? [0, 2, 10, 634, 1356, null] : [1356, 634, 10, 2, 0, null]);
   }
   assert.equal(r.layout.after.labels.filter(s=>s==='Cited by').length,1);
   assert.ok(!r.layout.after.labels.includes('Citations'));
