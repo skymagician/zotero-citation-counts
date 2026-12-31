@@ -6,6 +6,7 @@ import { network, parse } from './core/network.ts';
 import { lookup, validSource, order } from './core/query.ts';
 import type { Settings, Mode } from './core/query.ts';
 import { citationColumns } from './ui/columns.ts';
+import { viewerPage, resumedPage } from './providers/rendered.ts';
 import { verification } from './ui/verify.ts';
 import { checkpoint, pending, remaining } from './core/resume.ts';
 import { writeCounts } from './storage/extra.ts';
@@ -82,12 +83,7 @@ async function fromPage(win: any, item: Item, manual: boolean) {
   } else {
     if (viewer?.closed || !viewer || viewerItem !== item.id)
       return notify(win, tr('请先为此条目打开知网页面', 'Open the CNKI page for this item first'));
-    const browser = viewer.document.querySelector('browser');
-    const uri = new URL(browser.currentURI.spec);
-    if (uri.protocol !== 'https:' || !/(^|\.)cnki\.(net|net\.cn|com\.cn)$/.test(uri.hostname))
-      throw Error('access');
-    const actor = browser.browsingContext.currentWindowGlobal.getActor('PageData');
-    const html = await actor.sendQuery('documentHTML');
+    const { html } = await viewerPage(viewer);
     const rows = parseCNKI(parse(html), work);
     candidate = choose(win, item, rows);
   }
@@ -180,6 +176,10 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
   ctx.get = async (source, url, headers) => {
     currentSource = source;
     meter?.show(completed, matched, title, source);
+    if (resumed && source === 'CNKI' && completed === 0) {
+      const open = await resumedPage(url);
+      if (open && !cancelled()) return open;
+    }
     return get(source, url, headers);
   };
   const issues = new Set<string>();

@@ -1,7 +1,8 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-import { cnkiOrigin, gate, hasCounters } from '../providers/cnki.ts';
+import { viewerPage } from '../providers/rendered.ts';
+import { cnkiOrigin } from '../providers/cnki.ts';
 import { tr } from './locale.ts';
-type Decision = 'retry' | 'skip' | 'stop';
+type Decision = 'retry' | 'skip' | 'stop' | { html: string };
 export type Access = (url: string) => Promise<Decision>;
 export function verification(win: Window, cancelled: () => boolean, stop: () => void): Access {
   return async (url) => {
@@ -38,22 +39,11 @@ export function verification(win: Window, cancelled: () => boolean, stop: () => 
         await Zotero.Promise.delay(1100);
         if (decision || cancelled() || viewer.closed) break;
         try {
-          const browser = viewer.document.querySelector('browser');
-          if (!browser || !cnkiOrigin(browser.currentURI.spec)) continue;
-          const global = browser.browsingContext.currentWindowGlobal;
-          // Read only the rendered CNKI result, never a third-party sign-in page.
-          if (
-            !cnkiOrigin(global.documentURI.spec) ||
-            /login|passport|captcha|verify/i.test(global.documentURI.spec)
-          )
-            continue;
-          const result = await Promise.race([
-            global.getActor('PageData').sendQuery('documentHTML'),
-            Zotero.Promise.delay(3000),
+          const page = await Promise.race([
+            viewerPage(viewer),
+            Zotero.Promise.delay(3500).then(() => undefined),
           ]);
-          if (!result || global !== browser.browsingContext.currentWindowGlobal || decision) continue;
-          const page = new DOMParser().parseFromString(result, 'text/html');
-          if (!gate(page) && hasCounters(page)) decision = 'retry';
+          if (page?.ready && !decision && !cancelled() && !viewer.closed) decision = { html: page.html };
         } catch {
           /* Navigation can destroy a window actor. Keep user controls available. */
         }

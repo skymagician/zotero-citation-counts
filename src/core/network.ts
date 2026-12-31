@@ -1,4 +1,5 @@
-import { gate, hasCounters, cnkiOrigin } from '../providers/cnki.ts';
+import { renderedPage, resultURL } from '../providers/rendered.ts';
+import { cnkiOrigin } from '../providers/cnki.ts';
 import { requestCNKI } from './gate.ts';
 import type { Access } from '../ui/verify.ts';
 import type { Get, Source } from './model.ts';
@@ -29,13 +30,13 @@ async function renderCNKI(url: string, cancelled: () => boolean) {
     let html = '';
     for (let i = 0; i < 7 && !cancelled(); i++) {
       if (i) await pause(1000);
-      if (!cnkiOrigin(browser.currentURI.spec)) throw Error('access');
-      const data = await browser.getPageData(['documentHTML'], { timeout: 9000 });
-      if (!cnkiOrigin(browser.currentURI.spec)) throw Error('access');
-      html = data.documentHTML;
-      const doc = parse(html);
-      if (gate(doc, browser.currentURI.spec)) throw Error('access');
-      if (hasCounters(doc)) break;
+      if (!resultURL(browser.currentURI.spec)) throw Error('access');
+      const current = browser.browsingContext?.currentWindowGlobal;
+      const data = await browser.getPageData(['documentHTML', 'bodyText'], { timeout: 9000 });
+      if (current && current !== browser.browsingContext.currentWindowGlobal) continue;
+      const page = renderedPage(data.documentHTML, data.bodyText || '', browser.currentURI.spec);
+      html = page.html;
+      if (page.ready) break;
     }
     return html;
   } finally {

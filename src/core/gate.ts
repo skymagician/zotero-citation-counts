@@ -9,6 +9,7 @@ export async function requestCNKI(url: string, fetchPage: () => Promise<string>,
   } catch (e: any) {
     if (!verify || !(e.message === 'access' || [401, 403].includes(e.status))) throw e;
     const action = await verify(url);
+    if (typeof action === 'object') return action.html;
     if (action === 'stop') throw Error('cancel');
     if (action === 'skip') throw Error('access');
     try {
