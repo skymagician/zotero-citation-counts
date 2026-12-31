@@ -1,3 +1,4 @@
+import { ConfirmedCount } from './gate.ts';
 import { sources, normalize } from './model.ts';
 import type { Work, Source, Lookup, Candidate, RecordCount } from './model.ts';
 import { compatible, uniqueMatch } from './matcher.ts';
@@ -65,6 +66,10 @@ export async function lookup(
         if (choices.length) issues.push('ambiguous');
       }
     } catch (e: any) {
+      if (source === 'CNKI' && e instanceof ConfirmedCount) {
+        entries.push({ source, count: e.count, date });
+        break;
+      }
       issues.push(e.message);
     }
   }

@@ -1,10 +1,16 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
 import { viewerPage } from '../providers/rendered.ts';
 import { cnkiOrigin } from '../providers/cnki.ts';
+import { numberValue } from '../core/model.ts';
 import { tr } from './locale.ts';
-type Decision = 'retry' | 'skip' | 'stop' | { html: string };
+type Decision = 'retry' | 'skip' | 'stop' | { html: string } | { count: number };
 export type Access = (url: string) => Promise<Decision>;
-export function verification(win: Window, cancelled: () => boolean, stop: () => void): Access {
+export function verification(
+  win: Window,
+  cancelled: () => boolean,
+  stop: () => void,
+  title?: () => string
+): Access {
   return async (url) => {
     if (cancelled() || !cnkiOrigin(url)) return 'stop';
     const viewer = Zotero.openInViewer(url);
@@ -31,6 +37,29 @@ export function verification(win: Window, cancelled: () => boolean, stop: () => 
     }
     button(tr('显示页面', 'Show page'), () => viewer.focus());
     button(tr('已验证，重试', 'Retry'), () => (decision = 'retry'));
+    if (title)
+      button(tr('录入本条…', 'Enter count…'), () => {
+        const value = { value: '' };
+        if (
+          !Services.prompt.prompt(
+            win,
+            'CNKI',
+            tr(
+              '核对下列题名，输入知网直接引证数。取消将继续等待。',
+              'Confirm the title and enter its direct citation count from CNKI. Cancel to keep waiting.'
+            ) +
+              '\n' +
+              title(),
+            value,
+            null,
+            {}
+          )
+        )
+          return;
+        const count = numberValue(value.value);
+        if (count !== undefined) decision = { count };
+        else Services.prompt.alert(win, 'CNKI', tr('请输入非负整数', 'Enter a non-negative integer'));
+      });
     button(tr('本批跳过知网', 'Skip CNKI'), () => (decision = 'skip'));
     button(tr('暂停', 'Pause'), () => (decision = 'stop'));
     (doc.body || doc.documentElement).append(row);

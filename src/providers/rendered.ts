@@ -1,6 +1,6 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
 import { cnkiOrigin, gate, hasCounters } from './cnki.ts';
-import { numberValue } from '../core/model.ts';
+import { numberValue, normalize, cleanDOI } from '../core/model.ts';
 
 // CNKI leaves verification templates in the DOM after a successful check.
 // Only trust a rendered direct-citation label. Co-citations, second-degree
@@ -24,16 +24,83 @@ export function resultURL(url: string) {
   );
 }
 
+// An article can finish loading while the accessibility tree still lists
+// a dormant slider in the footer. Require a complete, labelled citation network,
+// a matching article heading and an actual total; a prompt alone never qualifies.
+function articleResult(doc: Document, text: string, url: string) {
+  if (!/\/(kcms2?\/article\/abstract|kcms2?\/detail\/)/i.test(new URL(url).pathname)) return;
+  if (
+    !/引文网络/.test(text) ||
+    !/参考文献\s*\(\s*[0-9,]+\s*\)/.test(text) ||
+    !/二级引证文献\s*\(\s*[0-9,]+\s*\)/.test(text)
+  )
+    return;
+  const heading = doc.querySelector('h1')?.textContent?.trim() || '';
+  const title = doc.title.replace(/\s*[-–—]\s*中国知网\s*$/u, '').trim();
+  if (!normalize(heading) || normalize(heading) !== normalize(title)) return;
+  const values = directCounts(text);
+  // Some layouts put extra markup between the label and its sibling span.
+  for (const label of doc.querySelectorAll('a')) {
+    if (label.textContent?.trim() !== '引证文献') continue;
+    const count = directCounts('引证文献' + (label.nextElementSibling?.textContent || ''));
+    for (const n of count) values.add(n);
+  }
+  if (values.size > 1) throw Error('ambiguous');
+  if (!values.size) return;
+  const count = [...values][0];
+  for (const metric of doc.querySelectorAll('[data-cited-count], #citedby-count')) {
+    const n = numberValue(metric.getAttribute('data-cited-count') || metric.textContent);
+    if (n !== undefined && n !== count) throw Error('ambiguous');
+  }
+  // Keep only matching fields, never cache the contents of a viewer.
+  const result = new DOMParser().parseFromString(
+    '<html><head></head><body><h1 class="title"></h1></body></html>',
+    'text/html'
+  );
+  const h = result.querySelector('h1')!;
+  h.textContent = title;
+  h.setAttribute('data-cited-count', String(count));
+  const metaDOI = cleanDOI(doc.querySelector('meta[name="citation_doi"]')?.getAttribute('content'));
+  const visibleDOI = cleanDOI(text.match(/(?:^|\s)DOI\s*:\s*(10\.\d{4,9}\/[-a-z0-9._/]+)/im)?.[1]);
+  if (visibleDOI && metaDOI && visibleDOI !== metaDOI) throw Error('ambiguous');
+  for (const [name, value] of [
+    ['citation_doi', metaDOI || visibleDOI],
+    [
+      'citation_publication_date',
+      doc.querySelector('meta[name="citation_publication_date"]')?.getAttribute('content') || '',
+    ],
+  ]) {
+    if (!value) continue;
+    const meta = result.createElement('meta');
+    meta.setAttribute('name', name);
+    meta.setAttribute('content', value);
+    result.head.appendChild(meta);
+  }
+  const author = doc.querySelector('#authorpart a, .author a')?.textContent;
+  if (author) {
+    const parent = result.createElement('div');
+    parent.id = 'authorpart';
+    const a = result.createElement('a');
+    a.textContent = author;
+    parent.appendChild(a);
+    result.body.appendChild(parent);
+  }
+  return { html: result.documentElement.outerHTML, ready: true };
+}
+
 export function renderedPage(html: string, bodyText: string, url: string) {
   if (!resultURL(url)) throw Error('access');
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  const text = bodyText.normalize('NFKC');
   if (
-    /拖动.{0,24}(?:拼图|滑块)|完成安全验证|请完成.{0,8}验证|请输入验证码|访问过于频繁|检测到.{0,8}异常访问/.test(
-      bodyText
-    )
+    /访问受限|安全检查|captcha|访问异常|异常访问|安全检测|人机识别|访问过于频繁/i.test(doc.title) ||
+    /请完成.{0,8}验证|请输入验证码|访问过于频繁|检测到.{0,8}异常访问/.test(text)
   )
     throw Error('access');
-  const values = directCounts(bodyText);
+  const result = articleResult(doc, text, url);
+  if (result) return result;
+  if (/拖动.{0,24}(?:拼图|滑块)|完成安全验证/.test(text)) throw Error('access');
+  const values = directCounts(text);
   if (values.size > 1) throw Error('ambiguous');
   // Some article templates use a plain heading and the site suffix in the tab.
   const heading = doc.querySelector('h1');
@@ -66,7 +133,9 @@ export async function viewerPage(viewer: any) {
   const browser = viewer.document.querySelector('browser');
   if (!browser || !resultURL(browser.currentURI.spec)) throw Error('access');
   const current = browser.browsingContext.currentWindowGlobal;
-  const uri = current?.documentURI?.spec || current?.documentURI;
+  const uri =
+    current?.documentURI?.spec ||
+    (typeof current?.documentURI === 'string' ? current.documentURI : browser.currentURI.spec);
   if (!resultURL(uri)) throw Error('access');
   const actor = current.getActor('PageData');
   const [html, body] = await Promise.all([actor.sendQuery('documentHTML'), actor.sendQuery('bodyText')]);

@@ -1,6 +1,6 @@
 import { renderedPage, resultURL } from '../providers/rendered.ts';
 import { cnkiOrigin } from '../providers/cnki.ts';
-import { requestCNKI } from './gate.ts';
+import { requestCNKI, ConfirmedCount } from './gate.ts';
 import type { Access } from '../ui/verify.ts';
 import type { Get, Source } from './model.ts';
 
@@ -83,6 +83,7 @@ export function network(cancelled: () => boolean, verify?: Access, stop?: () => 
       if (text.length < 1_500_000) cache.set(url, text);
       return text;
     } catch (err: any) {
+      if (err instanceof ConfirmedCount) throw err;
       if (source === 'CNKI' && verify && (err.status === 429 || err.message === 'pause')) {
         stop?.();
         throw Error(err.status === 429 ? 'throttle' : 'pause');

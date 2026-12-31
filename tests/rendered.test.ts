@@ -136,3 +136,56 @@ test('resume uses only the matching viewer, never an unrelated CNKI page', async
     delete (globalThis as any).Zotero;
   }
 });
+test('complete citation network with a stale slider in footer uses the direct total only', async () => {
+  Object.assign(globalThis, { DOMParser });
+  const real = article
+    .replace('<head></head>', '<head><title>' + work.title + ' - 中国知网</title></head>')
+    .replace(
+      '<body>',
+      '<body><div id="RefAuthorArea"><span class="num">1234</span><span class="num">3210</span></div>'
+    );
+  const text = work.title + '\nDOI： 10.1234/sample\n' + body + '\n服务条款\n拖动下方拼图完成验证';
+  const r = renderedPage(real, text, url);
+  assert.ok(r.ready);
+  assert.ok(!r.html.includes('拖动'));
+  const result = await lookup(
+    { ...work, doi: '10.1234/sample' },
+    'CNKI',
+    context(async () => r.html),
+    '2026-01-01',
+    () => false
+  );
+  assert.deepEqual(result.entries, [{ source: 'CNKI', count: 1234, date: '2026-01-01' }]);
+  assert.equal(
+    (
+      await lookup(
+        { ...work, doi: '10.1234/other' },
+        'CNKI',
+        context(async () => r.html),
+        '2026-01-01',
+        () => false
+      )
+    ).entries.length,
+    0
+  );
+  assert.throws(() => renderedPage(real, text.replace('（1,234）', ''), url), /access/);
+  assert.throws(() => renderedPage(real, text.replace('引文网络', '访问过于频繁'), url), /access/);
+  assert.throws(() => renderedPage(real.replace(work.title, '登录'), text, url), /access/);
+});
+test('manual entry during verification applies once and prevents international fallback', async () => {
+  const seen: string[] = [];
+  const ctx = context(async (s, u) => {
+    seen.push(s);
+    return requestCNKI(
+      u,
+      async () => {
+        throw Error('access');
+      },
+      async () => ({ count: 0 })
+    );
+  });
+  ctx.shareChinese = true;
+  const result = await lookup(work, 'smart', ctx, '2026-01-01', () => false);
+  assert.deepEqual(result.entries, [{ source: 'CNKI', count: 0, date: '2026-01-01' }]);
+  assert.deepEqual(seen, ['CNKI']);
+});

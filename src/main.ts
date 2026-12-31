@@ -144,7 +144,11 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
   const interactive = !automatic && (mode === 'CNKI' || mode === 'smart' || mode === 'choose');
   let checkpointAt: ((done: number) => void) | undefined;
   if (interactive) {
-    ctx.get = network(cancelled, verification(win, cancelled, requestStop), requestStop);
+    ctx.get = network(
+      cancelled,
+      verification(win, cancelled, requestStop, () => items[completed].getField('title')),
+      requestStop
+    );
     if (
       (resumed || items.length > 1) &&
       (mode === 'smart' || mode === 'CNKI') &&
