@@ -1,12 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
   <title>@</title>
   <style>
-    svg { stroke: #535358; }
-    @media (prefers-color-scheme: dark) { svg { stroke: #d5d5da; } }
-    @media (forced-colors: active) { svg { stroke: CanvasText; } }
+    svg { stroke: black; }
+    @media (prefers-color-scheme: dark) { svg { stroke: white; } }
+    @media (forced-colors: active) {
+      svg { stroke: CanvasText; }
+      g { opacity: 1; }
+    }
   </style>
-  <g stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="7.75" cy="8" r="2.8"/>
-    <path d="M10.55 5.3v4.15c0 2.84 4.05 2 4.05-1.45A6.6 6.6 0 1 0 11.4 13.66"/>
+  <g stroke-width="1" stroke-linecap="round" opacity=".55">
+    <circle cx="7.5" cy="8" r="3"/>
+    <path d="M10.5 5V9a2 2 0 0 0 4 0V8a6.5 6.5 0 1 0-3.25 5.63"/>
   </g>
 </svg>

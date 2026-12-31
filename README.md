@@ -1,6 +1,6 @@
 # Citation Counts Plus · 被引次数 Plus
 
-Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.2.2，已用 macOS 上的 Zotero 11.0.1 Beta 中英文界面实测。Zotero 10 及其他操作系统尚未实机验证。
+Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.2.3，已用 macOS 上的 Zotero 11.0.1 Beta 中英文界面实测。Zotero 10 及其他操作系统尚未实机验证。
 
 ## 安装和第一次使用
 
