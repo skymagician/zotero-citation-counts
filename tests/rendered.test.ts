@@ -189,3 +189,29 @@ test('manual entry during verification applies once and prevents international f
   assert.deepEqual(result.entries, [{ source: 'CNKI', count: 0, date: '2026-01-01' }]);
   assert.deepEqual(seen, ['CNKI']);
 });
+
+test('CNKI may put an automatic-login heading before the article heading and a hidden badge inside it', async () => {
+  Object.assign(globalThis, { DOMParser });
+  const html =
+    '<html><head><title>' +
+    work.title +
+    ' - 中国知网</title></head><body><div style="display:none"><h1>自动登录</h1></div><div class="wx-tit"><h1> ' +
+    work.title +
+    '    <span hidden>附视频</span></h1></div><div id="captcha-element">拖动下方拼图完成验证</div><a id="citations">引证文献</a><span>(1,234)</span></body></html>';
+  const footer = '\n拖动下方拼图完成验证\n安全验证';
+  for (const text of [body + footer, '引文网络\n引证文献' + footer]) {
+    const page = renderedPage(html, text, url);
+    assert.equal(page.ready, true);
+    const result = await lookup(
+      work,
+      'CNKI',
+      context(async () => page.html),
+      '2026-01-01',
+      () => false
+    );
+    assert.deepEqual(result.entries, [{ source: 'CNKI', count: 1234, date: '2026-01-01' }]);
+  }
+  assert.throws(() => renderedPage(html.replace('(1,234)', ''), footer, url), /access/);
+  assert.throws(() => renderedPage(html.replace('(1,234)', '(429)'), body + footer, url), /ambiguous/);
+  assert.throws(() => renderedPage(html.replace(work.title, '其他作品'), body + footer, url), /access/);
+});

@@ -28,15 +28,28 @@ async function renderCNKI(url: string, cancelled: () => boolean) {
     if (status >= 500) throw Error('network');
     if (status === 401 || status === 403) throw Error('access');
     let html = '';
-    for (let i = 0; i < 7 && !cancelled(); i++) {
+    for (let i = 0; i < 10 && !cancelled(); i++) {
       if (i) await pause(1000);
       if (!resultURL(browser.currentURI.spec)) throw Error('access');
       const current = browser.browsingContext?.currentWindowGlobal;
       const data = await browser.getPageData(['documentHTML', 'bodyText'], { timeout: 9000 });
       if (current && current !== browser.browsingContext.currentWindowGlobal) continue;
-      const page = renderedPage(data.documentHTML, data.bodyText || '', browser.currentURI.spec);
-      html = page.html;
-      if (page.ready) break;
+      try {
+        const page = renderedPage(data.documentHTML, data.bodyText || '', browser.currentURI.spec);
+        html = page.html;
+        if (page.ready) break;
+      } catch (error: any) {
+        // The verification widget may mount before the citation network. Give
+        // the current article time to finish rendering, without another GET.
+        if (
+          error.message === 'access' &&
+          i < 9 &&
+          /\/kcms2?\//i.test(browser.currentURI.spec) &&
+          data.bodyText?.includes('引文网络')
+        )
+          continue;
+        throw error;
+      }
     }
     return html;
   } finally {

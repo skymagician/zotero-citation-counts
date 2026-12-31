@@ -29,22 +29,36 @@ export function resultURL(url: string) {
 // a matching article heading and an actual total; a prompt alone never qualifies.
 function articleResult(doc: Document, text: string, url: string) {
   if (!/\/(kcms2?\/article\/abstract|kcms2?\/detail\/)/i.test(new URL(url).pathname)) return;
-  if (
-    !/引文网络/.test(text) ||
-    !/参考文献\s*\(\s*[0-9,]+\s*\)/.test(text) ||
-    !/二级引证文献\s*\(\s*[0-9,]+\s*\)/.test(text)
-  )
-    return;
-  const heading = doc.querySelector('h1')?.textContent?.trim() || '';
+  // CNKI inserts a hidden sign-in heading before the paper, plus a video
+  // badge inside the paper heading. Use only a title matching the browser tab.
+  const heading =
+    doc.querySelector('.wx-tit h1') ??
+    doc.querySelector('h1.title, h1#title') ??
+    doc.querySelector('h1');
   const title = doc.title.replace(/\s*[-–—]\s*中国知网\s*$/u, '').trim();
-  if (!normalize(heading) || normalize(heading) !== normalize(title)) return;
+  if (!normalize(title) || !heading) return;
+  const plain = Array.from(heading.childNodes)
+    .filter((n) => n.nodeType === 3)
+    .map((n) => n.textContent)
+    .join('');
+  if (![plain, heading.textContent || ''].some((x) => normalize(x) === normalize(title))) return;
   const values = directCounts(text);
-  // Some layouts put extra markup between the label and its sibling span.
+  let labelled = false;
   for (const label of doc.querySelectorAll('a')) {
     if (label.textContent?.trim() !== '引证文献') continue;
-    const count = directCounts('引证文献' + (label.nextElementSibling?.textContent || ''));
-    for (const n of count) values.add(n);
+    const raw = (label.nextElementSibling?.textContent || '').normalize('NFKC').trim();
+    const total = numberValue(
+      raw.match(/^\(\s*([0-9,]+)\s*\)$/)?.[1] ?? (label.id === 'citations' ? raw : '')
+    );
+    if (total === undefined) continue;
+    if (label.id === 'citations') labelled = true;
+    values.add(total);
   }
+  const network =
+    /引文网络/.test(text) &&
+    /参考文献\s*\(\s*[0-9,]+\s*\)/.test(text) &&
+    /二级引证文献\s*\(\s*[0-9,]+\s*\)/.test(text);
+  if (!labelled && !network) return;
   if (values.size > 1) throw Error('ambiguous');
   if (!values.size) return;
   const count = [...values][0];
@@ -61,7 +75,9 @@ function articleResult(doc: Document, text: string, url: string) {
   h.textContent = title;
   h.setAttribute('data-cited-count', String(count));
   const metaDOI = cleanDOI(doc.querySelector('meta[name="citation_doi"]')?.getAttribute('content'));
-  const visibleDOI = cleanDOI(text.match(/(?:^|\s)DOI\s*:\s*(10\.\d{4,9}\/[-a-z0-9._/]+)/im)?.[1]);
+  const visibleDOI = cleanDOI(
+    text.split('引文网络', 1)[0].match(/(?:^|\s)DOI\s*:\s*(10\.\d{4,9}\/[-a-z0-9._/]+)/im)?.[1]
+  );
   if (visibleDOI && metaDOI && visibleDOI !== metaDOI) throw Error('ambiguous');
   for (const [name, value] of [
     ['citation_doi', metaDOI || visibleDOI],
@@ -103,7 +119,7 @@ export function renderedPage(html: string, bodyText: string, url: string) {
   const values = directCounts(text);
   if (values.size > 1) throw Error('ambiguous');
   // Some article templates use a plain heading and the site suffix in the tab.
-  const heading = doc.querySelector('h1');
+  const heading = doc.querySelector('.wx-tit h1') ?? doc.querySelector('h1');
   if (
     values.size === 1 &&
     heading?.textContent?.trim() &&

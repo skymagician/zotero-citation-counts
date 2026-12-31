@@ -21,8 +21,8 @@ export function verification(
       'position:fixed;top:48px;right:18px;z-index:2147483645;padding:14px;border-radius:10px;background:Canvas;color:CanvasText;font:menu;max-width:380px;box-shadow:0 2px 20px #0004;border:1px solid GrayText;line-height:1.65';
     row.setAttribute('role', 'status');
     row.textContent = tr(
-      '知网等待验证。请在弹窗中登录或完成验证。出现被引数后自动继续，也可回到这里重试。关闭弹窗会暂停任务。',
-      'CNKI is waiting. Sign in or verify in the viewer. Results resume automatically, or retry here. Closing the viewer pauses the batch.'
+      '等待知网显示被引数。仅在页面明确要求时登录或验证。读到数字后自动继续，也可核对题名后录入。关闭弹窗会暂停任务。',
+      'Waiting for the CNKI count. Sign in or verify only if prompted on the page. The batch resumes automatically when a count is found. You can also enter it here. Closing the viewer pauses the batch.'
     );
     const actions = doc.createElementNS(row.namespaceURI, 'div');
     row.append(actions);
