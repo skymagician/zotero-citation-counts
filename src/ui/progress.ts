@@ -9,7 +9,7 @@ export const removeProgress = () => {
 
 // A non-modal panel stays with the library instead of relying on transient
 // OS notifications. The close timer of an old batch never touches a new one.
-export function batchProgress(win: Window, total: number, stop: () => void, audit = false) {
+export function batchProgress(win: Window, total: number, stop: () => void) {
   removeProgress();
   const doc = win.document;
   const html = (tag: string, css = '') => {
@@ -39,10 +39,7 @@ export function batchProgress(win: Window, total: number, stop: () => void, audi
     'margin: 11px 0 8px;height:6px;border-radius:6px;overflow:hidden;background:rgba(128,128,128,.23)'
   );
   track.setAttribute('role', 'progressbar');
-  track.setAttribute(
-    'aria-label',
-    audit ? tr('检查 DOI', 'DOI check') : tr('被引更新进度', 'Citation update progress')
-  );
+  track.setAttribute('aria-label', tr('被引更新进度', 'Citation update progress'));
   track.setAttribute('aria-valuemin', '0');
   track.setAttribute('aria-valuemax', String(total));
   const bar = html(
@@ -84,10 +81,10 @@ export function batchProgress(win: Window, total: number, stop: () => void, audi
       ' / ' +
       total +
       '　·　' +
-      (audit ? tr('已注册 ', 'Registered ') : tr('成功 ', 'Updated ')) +
+      tr('成功 ', 'Updated ') +
       saved +
       '　·　' +
-      (audit ? tr('其他 ', 'Other ') : tr('跳过 ', 'Skipped ')) +
+      tr('跳过 ', 'Skipped ') +
       (done - saved);
     detail.textContent = source || 'Citation Counts Plus';
     detail.title = detail.textContent;
@@ -95,9 +92,18 @@ export function batchProgress(win: Window, total: number, stop: () => void, audi
   show(0, 0, tr('准备查询', 'Preparing batch'));
   return {
     show,
-    finish(done: number, saved: number, aborted: boolean, summary: string) {
+    finish(done: number, saved: number, aborted: boolean, summary: string, resumable = false) {
       if (current !== panel) return;
-      show(done, saved, aborted ? tr('已取消', 'Cancelled') : tr('处理完成', 'Batch complete'), summary);
+      show(
+        done,
+        saved,
+        resumable
+          ? tr('已暂停，可继续', 'Paused · resume available')
+          : aborted
+            ? tr('已取消', 'Cancelled')
+            : tr('处理完成', 'Batch complete'),
+        summary
+      );
       action.disabled = false;
       action.textContent = tr('关闭', 'Close');
       action.onclick = () => panel.remove();

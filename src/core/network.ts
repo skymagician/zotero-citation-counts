@@ -1,3 +1,6 @@
+import { gate, hasCounters, cnkiOrigin } from '../providers/cnki.ts';
+import { requestCNKI } from './gate.ts';
+import type { Access } from '../ui/verify.ts';
 import type { Get, Source } from './model.ts';
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -15,40 +18,31 @@ async function renderCNKI(url: string, cancelled: () => boolean) {
   const { HiddenBrowser } = ChromeUtils.importESModule('chrome://zotero/content/HiddenBrowser.mjs');
   const browser = new HiddenBrowser({ allowJavaScript: true });
   try {
-    if (!(await browser.load(url, { requireSuccessfulStatus: true }))) throw Error('network');
+    if (!cnkiOrigin(url)) throw Error('access');
+    if (!(await browser.load(url))) throw Error('network');
+    const status = (await browser.getPageData(['channelInfo'], { timeout: 6000 })).channelInfo
+      ?.responseStatus;
+    if (status === 429) throw Object.assign(Error('throttle'), { status });
+    if (status === 404) return '';
+    if (status >= 500) throw Error('network');
+    if (status === 401 || status === 403) throw Error('access');
     let html = '';
-    // Let a permitted search page finish rendering. A verification screen ends
-    // the source's batch immediately. No login, cookie extraction or reloading.
-    for (let i = 0; i < 4 && !cancelled(); i++) {
-      if (i) await pause(950);
+    for (let i = 0; i < 7 && !cancelled(); i++) {
+      if (i) await pause(1000);
+      if (!cnkiOrigin(browser.currentURI.spec)) throw Error('access');
       const data = await browser.getPageData(['documentHTML'], { timeout: 9000 });
-      if (
-        !/^https:\/\/(?:[\w-]+\.)*cnki\.(?:net|com\.cn|net\.cn)(?=\/|$)/i.test(browser.currentURI.spec)
-      )
-        throw Error('access');
+      if (!cnkiOrigin(browser.currentURI.spec)) throw Error('access');
       html = data.documentHTML;
       const doc = parse(html);
-      if (
-        /登录|安全验证|验证码|访问受限|login|captcha/i.test(doc.title) ||
-        doc.querySelector('#captcha-element, #slideVerify, .verify-wrapper')
-      )
-        throw Error('access');
-      const counters = doc.querySelectorAll(
-        '#RefAuthorArea .num, #citations + span, #citedby-count, [data-cited-count], td.quote, td.cited'
-      );
-      if (
-        [...counters].some((el) =>
-          /\d/.test(el.getAttribute('data-cited-count') || el.textContent || '')
-        )
-      )
-        break;
+      if (gate(doc, browser.currentURI.spec)) throw Error('access');
+      if (hasCounters(doc)) break;
     }
     return html;
   } finally {
     browser.destroy();
   }
 }
-export function network(cancelled: () => boolean): Get {
+export function network(cancelled: () => boolean, verify?: Access, stop?: () => void): Get {
   // Short-lived per-batch cache avoids repeating the ISBN bridge. Never persist
   // API keys, responses or login pages in plugin storage.
   const cache = new Map<string, string>(),
@@ -59,9 +53,21 @@ export function network(cancelled: () => boolean): Get {
     const remaining = delay[source] - (Date.now() - (last.get(source) || 0));
     if (remaining > 0) await pause(remaining);
     if (cancelled()) throw Error('cancel');
-    last.set(source, Date.now());
+    if (source !== 'CNKI') last.set(source, Date.now());
     try {
-      if (source === 'CNKI') return await renderCNKI(url, cancelled);
+      if (source === 'CNKI')
+        return await requestCNKI(
+          url,
+          async () => {
+            if (cancelled()) throw Error('cancel');
+            const rest = delay.CNKI - (Date.now() - (last.get('CNKI') || 0));
+            if (rest > 0) await pause(rest);
+            if (cancelled()) throw Error('cancel');
+            last.set('CNKI', Date.now());
+            return renderCNKI(url, cancelled);
+          },
+          verify
+        );
       const response = await Zotero.HTTP.request('GET', url, {
         headers: headers || {},
         timeout: 16000,
@@ -76,6 +82,11 @@ export function network(cancelled: () => boolean): Get {
       if (text.length < 1_500_000) cache.set(url, text);
       return text;
     } catch (err: any) {
+      if (source === 'CNKI' && verify && (err.status === 429 || err.message === 'pause')) {
+        stop?.();
+        throw Error(err.status === 429 ? 'throttle' : 'pause');
+      }
+      if (err.message === 'cancel') throw err;
       if (err.status === 404) return '';
       const reason =
         err.status === 429

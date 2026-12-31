@@ -6,7 +6,8 @@ import { network, parse } from './core/network.ts';
 import { lookup, validSource, order } from './core/query.ts';
 import type { Settings, Mode } from './core/query.ts';
 import { citationColumns } from './ui/columns.ts';
-import { auditDOIs } from './ui/doi.ts';
+import { verification } from './ui/verify.ts';
+import { checkpoint, pending, remaining } from './core/resume.ts';
 import { writeCounts } from './storage/extra.ts';
 import { cnkiTable } from './storage/import.ts';
 import { searchURL, parseCNKI } from './providers/cnki.ts';
@@ -17,7 +18,7 @@ import { crossrefBatch, crossrefFileMatcher, matchCrossrefDOI } from './provider
 
 type Action =
   | Mode
-  | 'doi'
+  | 'resume'
   | 'crossrefFile'
   | 'migrate'
   | 'restore'
@@ -142,8 +143,36 @@ async function importCrossref(win: any, items: Item[]) {
   if (!cancelled()) await preview(win, changes, items.length, 'Crossref', cancelled, requestStop);
 }
 
-async function update(win: any, items: Item[], mode: Mode, automatic: boolean) {
+async function update(win: any, items: Item[], mode: Mode, automatic: boolean, resumed = false) {
   const ctx = settings();
+  const interactive = !automatic && (mode === 'CNKI' || mode === 'smart' || mode === 'choose');
+  let checkpointAt: ((done: number) => void) | undefined;
+  if (interactive) {
+    ctx.get = network(cancelled, verification(win, cancelled, requestStop), requestStop);
+    if (
+      (resumed || items.length > 1) &&
+      (mode === 'smart' || mode === 'CNKI') &&
+      (resumed ||
+        mode === 'CNKI' ||
+        items.some((item) => order(describe(item), mode, ctx).includes('CNKI')))
+    ) {
+      if (
+        !resumed &&
+        pending() &&
+        !Services.prompt.confirm(
+          win,
+          'Citation Counts Plus',
+          tr(
+            '开始新批次将替换上次未完成的进度。继续吗？',
+            'Replace the previous unfinished batch with this one?'
+          )
+        )
+      )
+        return;
+      checkpointAt = checkpoint(mode, items);
+      checkpointAt(0);
+    }
+  }
   const meter = !automatic && items.length > 1 ? batchProgress(win, items.length, requestStop) : null;
   const progress = automatic || meter ? null : new Zotero.ProgressWindow({ window: win });
   const get = ctx.get;
@@ -191,7 +220,10 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean) {
               issues: [],
             }
           : await lookup(work, mode, ctx, day(), cancelled);
-        if (cancelled()) break;
+        if (cancelled()) {
+          for (const problem of result.issues) issues.add(problem);
+          break;
+        }
         let entries = result.entries;
         if (!entries.length && result.candidates.length && items.length === 1 && !automatic) {
           const selected = choose(win, item, result.candidates);
@@ -212,15 +244,22 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean) {
         issues.add(err.message);
       }
       completed++;
+      checkpointAt?.(completed);
       meter?.show(completed, matched, title, currentSource);
       if (meter && completed % 10 === 0) await Zotero.Promise.delay(16);
     }
   } finally {
+    const resumable = !!checkpointAt && completed < items.length;
+    if (resumable) issues.add('resume');
     const warnings = [...issues].map(explain).join(' · ');
-    meter?.finish(completed, matched, cancelled(), warnings || currentSource);
+    meter?.finish(completed, matched, cancelled(), warnings || currentSource, resumable);
     if (progress) {
       progress.changeHeadline(
-        (cancelled() ? explain('cancel') : tr('已匹配', 'Matched')) +
+        (resumable
+          ? tr('已暂停，可继续', 'Paused · resume available')
+          : cancelled()
+            ? explain('cancel')
+            : tr('已匹配', 'Matched')) +
           '  ' +
           matched +
           ' / ' +
@@ -239,16 +278,35 @@ export async function run(win: any, selection: Item[], action: Action, automatic
     return;
   }
   if (running || stopped) return;
-  const items = selection.filter(
-    action === 'doi' ? regular : action === 'migrate' || action === 'restore' ? editable : valid
-  );
-  if (!items.length) return;
+  const items = selection.filter(action === 'migrate' || action === 'restore' ? editable : valid);
+  if (!items.length && action !== 'resume') return;
   running = true;
   cancel = false;
   try {
     switch (action) {
-      case 'doi':
-        return await auditDOIs(win, items, cancelled, requestStop);
+      case 'resume': {
+        const batch = pending();
+        if (!batch) return;
+        const rest = (await remaining(batch)).filter(valid);
+        if (!rest.length) {
+          checkpoint(batch.mode, [])(0);
+          return;
+        }
+        const label = batch.mode === 'smart' ? tr('智能更新', 'Smart update') : 'CNKI';
+        if (
+          Services.prompt.confirm(
+            win,
+            'Citation Counts Plus',
+            tr('继续上次任务中的剩余条目？', 'Resume the remaining items from the previous batch?') +
+              ' ' +
+              label +
+              ' · ' +
+              rest.length
+          )
+        )
+          return await update(win, rest, batch.mode, false, true);
+        return;
+      }
       case 'restore':
       case 'migrate':
         return await migrateSelected(win, items, action === 'restore', cancelled, requestStop);
@@ -281,7 +339,8 @@ function registerMenu(id: string) {
         ctx.menuElem.setAttribute('label', label);
         ctx.setEnabled(action === 'cancel' ? running : !running && (!single || ctx.items.length === 1));
         if (action === 'cancel') ctx.setVisible(running);
-        else if (action !== 'doi')
+        else if (action === 'resume') ctx.setVisible(!running && !!pending());
+        else
           ctx.setVisible(
             ctx.items.some(action === 'migrate' || action === 'restore' ? editable : valid)
           );
@@ -304,6 +363,7 @@ function registerMenu(id: string) {
         menus: [
           command(tr('智能更新', 'Smart update'), 'smart'),
           command(tr('手动匹配文献…', 'Choose a match…'), 'choose', true),
+          command(tr('继续上次的批量更新…', 'Resume interrupted batch…'), 'resume'),
           command(tr('取消当前任务', 'Cancel current batch'), 'cancel'),
           { menuType: 'separator' },
           ...sources.map((s) => command(s === 'CNKI' ? tr('中国知网 CNKI', 'CNKI') : s, s)),
@@ -314,7 +374,6 @@ function registerMenu(id: string) {
           command(tr('导入剪贴板中的知网表格…', 'Import CNKI table from clipboard…'), 'import'),
           { menuType: 'separator' },
           command(tr('导入 Crossref JSON…', 'Import Crossref JSON…'), 'crossrefFile'),
-          command(tr('检查 DOI 注册状态…', 'Check DOI registration…'), 'doi'),
           command(tr('预览并清理引用字段…', 'Preview citation cleanup…'), 'migrate'),
           command(tr('恢复引用字段备份…', 'Restore citation backup…'), 'restore'),
         ],
@@ -390,6 +449,7 @@ export async function start({ id }: { id: string }) {
 export function stop() {
   stopped = true;
   removeProgress();
+  Zotero.getMainWindow()?.document?.getElementById('citation-plus-access')?.remove();
   clearInterval(timer);
   clearTimeout(deferred);
   queue.clear();

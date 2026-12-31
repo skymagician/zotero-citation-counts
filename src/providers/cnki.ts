@@ -10,12 +10,45 @@ export function searchURL(w: Work) {
 function text(doc: Document, selector: string) {
   return doc.querySelector(selector)?.textContent?.trim() || '';
 }
+export function cnkiOrigin(url: string) {
+  try {
+    const u = new URL(url);
+    return (
+      u.protocol === 'https:' &&
+      !u.port &&
+      !u.username &&
+      !u.password &&
+      /(^|\.)cnki\.(net|net\.cn|com\.cn)$/i.test(u.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+export function gate(doc: Document, url = '') {
+  return (
+    /登录|登入|验证|访问受限|安全检查|login|captcha|访问异常|异常访问|安全检测|人机识别|访问过于频繁/i.test(
+      doc.title
+    ) ||
+    /(?:^https:\/\/(?:passport|login|verify|captcha)\.|\/(?:login|captcha|verify|checkcode)(?:[.?/#]|$))/i.test(
+      url
+    ) ||
+    !!doc.querySelector(
+      '#captcha-element,#slideVerify,.verify-wrapper,#loginForm input[type=password],iframe[src*="captcha"]'
+    ) ||
+    /请完成.{0,8}验证|请输入验证码|访问过于频繁|检测到.{0,8}异常访问/.test(
+      doc.body?.innerText?.slice(0, 450) || ''
+    )
+  );
+}
+export function hasCounters(doc: Document) {
+  return [
+    ...doc.querySelectorAll(
+      '#RefAuthorArea .num, #citations + span, #citedby-count, [data-cited-count], td.quote, td.cited, td.cited-count'
+    ),
+  ].some((el) => /\d/.test(el.getAttribute('data-cited-count') || el.textContent || ''));
+}
 export function detail(doc: Document, work: Work): Candidate[] {
-  if (
-    /登录|验证|访问受限|验证码|安全检查|login|captcha/i.test(doc.title) ||
-    doc.querySelector('#captcha-element, #slideVerify')
-  )
-    throw Error('access');
+  if (gate(doc)) throw Error('access');
   const title =
     doc.querySelector('.wx-tit h1')?.firstChild?.textContent?.trim() ||
     text(doc, '.wx-tit h1, h1.title, h1#title') ||
@@ -56,15 +89,11 @@ export function linked(work: Work, c: Candidate) {
   );
 }
 export function parseCNKI(doc: Document, w: Work): Candidate[] {
-  if (
-    /登录|验证|访问受限|安全检查|login|captcha/i.test(doc.title) ||
-    doc.querySelector('#captcha-element, #slideVerify, .verify-wrapper')
-  )
-    throw Error('access');
+  if (gate(doc)) throw Error('access');
   const rows: Candidate[] = [];
   for (const tr of doc.querySelectorAll('table tbody tr')) {
     const cell = (sel: string) => tr.querySelector(sel)?.textContent?.trim() || '';
-    const title = cell('td.name a, td.title a');
+    const title = cell('td.name a, td.title a') || cell('td.name, td.title');
     const count = numberValue(cell('td.quote, td.cited, td.cited-count'));
     if (!title || count === undefined) continue;
     const author = (cell('td.author a') || cell('td.author')).split(/[\s,;，；]+/)[0];
@@ -76,6 +105,16 @@ export function parseCNKI(doc: Document, w: Work): Candidate[] {
 export async function cnki(work: Work, ctx: Lookup) {
   if (work.type === 'book' || work.type === 'bookSection') throw Error('bookAccess');
   if (!work.cnki && !(ctx.title && (work.title || work.doi))) throw Error('needLink');
-  const html = await ctx.get('CNKI', searchURL(work));
-  return html ? parseCNKI(ctx.parse(html), work) : [];
+  const query = async (w: Work) => {
+    const html = await ctx.get('CNKI', searchURL(w));
+    return html ? parseCNKI(ctx.parse(html), w) : [];
+  };
+  const fallback = work.cnki && ctx.title && work.title;
+  try {
+    const rows = await query(work);
+    if (!fallback || rows.some((c) => normalize(c.title) === normalize(work.title))) return rows;
+  } catch (e: any) {
+    if (!fallback || e.message !== 'page') throw e;
+  }
+  return query({ ...work, cnki: '' });
 }

@@ -79,7 +79,14 @@ async function startup() {
           this.startCloseTimer = () => issue.push('done');
         };
         entries[info.commands.indexOf('中国知网 CNKI')].onCommand(null, { ...ctx, items: [cn] });
-        for (let n = 0; n < 28 && !issue.includes('done'); n++) await Zotero.Promise.delay(600);
+        for (let n = 0; n < 49 && !issue.includes('done'); n++) {
+          await Zotero.Promise.delay(600);
+          const panel=win.document.getElementById('citation-plus-access');
+          if(panel){
+            info.verification=true;
+            panel.querySelector('button:last-child').click();
+          }
+        }
         info.cnkiStatus = issue;
         info.cnkiExtra = cn.getField('extra');
         Zotero.ProgressWindow = show;

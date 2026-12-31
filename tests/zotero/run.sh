@@ -81,6 +81,9 @@ if (process.env.CCP_LAYOUT_ONLY==='1') {
 assert.equal(r.paneTest[0],'CNKI');
 assert.ok(r.paneTest[1] && r.paneTest[2]);
 assert.equal(r.label,'更新被引次数');
+assert.ok(!r.commands.some(x=>x.includes('检查 DOI')));
+assert.ok(r.commands.includes('继续上次的批量更新…'));
+console.log('CNKI verification panel seen:', !!r.verification);
 assert.match(r.result,/Original Date: 2001/);
 assert.match(r.result,/Personal note/);
 assert.ok(r.cell && r.result.includes('Citation Count: '+r.cell));

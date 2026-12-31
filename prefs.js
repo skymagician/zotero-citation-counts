@@ -11,3 +11,4 @@ pref('extensions.citationplus.openalex', true);
 pref('extensions.citationplus.crossref', true);
 pref('extensions.citationplus.semantic', true);
 pref('extensions.citationplus.inspire', true);
+pref('extensions.citationplus.unfinished', '');

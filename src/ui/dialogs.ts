@@ -15,6 +15,11 @@ export function day() {
 }
 export function explain(key: string) {
   const labels: Record<string, [string, string]> = {
+    resume: [
+      '已保存进度，右键选择「继续上次的批量更新」',
+      'Progress saved. Choose Resume interrupted batch.',
+    ],
+    pause: ['知网仍需验证，任务暂停', 'CNKI still requires verification. Batch paused.'],
     network: ['网络连接失败或超时', 'Network error or timeout'],
     access: [
       '需要登录或验证，已暂停该来源。知网可使用「打开知网页面」或导入表格。',
