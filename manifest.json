@@ -1,11 +1,11 @@
 {
   "manifest_version": 2,
   "name": "Citation Counts Plus",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Track citation counts for articles, books and chapters across CNKI and international indexes.",
   "applications": { "zotero": {
     "id": "citation-counts-plus@zotero-tools.local",
-    "update_url": "https://citation-counts-plus.invalid/updates.json",
+    "update_url": "https://github.com/skymagician/zotero-citation-counts/releases/latest/download/updates.json",
     "strict_min_version": "10.0",
     "strict_max_version": "11.*"
   }},

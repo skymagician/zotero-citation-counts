@@ -1,13 +1,19 @@
 # Citation Counts Plus · 被引次数 Plus
 
-Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.2.0，已用 macOS 上的 Zotero 11.0.1 Beta 中英文界面实测。Zotero 10 及其他操作系统尚未实机验证。
+Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.2.1，已用 macOS 上的 Zotero 11.0.1 Beta 中英文界面实测。Zotero 10 及其他操作系统尚未实机验证。
 
 ## 安装和第一次使用
 
-1. 在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」，选择 `citation-counts-plus-0.2.0.xpi`。
+1. 从 [GitHub Releases](https://github.com/skymagician/zotero-citation-counts/releases/latest) 下载后缀为 `.xpi` 的安装包。在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」，打开刚下载的文件。
 2. 如果还在使用原版，建议先关闭原版的自动更新或停用原版，避免两个插件同时更新 Extra。新插件有独立的 ID、偏好设置和列表列。
 3. 选中一本有 ISBN 的书或有 DOI 的论文，右键选「更新被引次数 → 智能更新」。在列表表头的右键菜单中可以打开「被引次数」（英文界面为 Cited by）及各来源的独立列。空白表示未知，数字 0 表示数据库明确返回零。
-4. 「设置 → 被引次数 Plus」可调整首选来源、题名检索、启用的数据库与自动更新。默认关闭新条目自动查询和定期更新。
+4. 「设置 → 被引次数 Plus」可调整首选来源、题名检索、启用的数据库与被引次数更新频率。默认关闭新条目自动查询和定期更新。
+
+### 插件自动更新
+
+从 0.2.1 起，Zotero 通过 [GitHub 最新正式版的更新清单](https://github.com/skymagician/zotero-citation-counts/releases/latest/download/updates.json) 检查版本，并按插件管理器的自动更新设置安装兼容的新版。每次更新使用固定版本的 XPI 链接和 SHA-256 校验值。也可在插件管理器的齿轮菜单中手动检查更新。
+
+0.2.0 及更早的 Plus 版本使用占位地址，需要从文件覆盖安装一次。无需卸载，原有设置会保留。升级插件不会开启文献的自动查询。
 
 ### 批量更新和进度
 
@@ -16,8 +22,6 @@ Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https:/
 批量查询和确认后的批量写入会在文献库窗口右下角显示进度、已处理数量、成功数、跳过数和当前来源或步骤。取消会停止后续处理，已保存的记录会保留。结束后结果保留 30 秒，可提前关闭。单条查询仍使用原生提示。
 
 「导入 Crossref JSON…」接受可信的 Crossref 作品列表（数组或 `message.items`）。仅对选中条目做匹配，已有 DOI 的条目必须匹配该 DOI。无 DOI 时核对同名作品的作者、出版信息或 ISBN。先检查数量和预览，再确认写入。日期是导入日期。请使用刚查询的结果，避免以旧数据覆盖新数值。
-
-测试版暂无发布服务器。Zotero 要求清单中提供更新地址，开发版使用保留的 `.invalid` 域名，不能在线更新。新版本须从文件安装。公开发布前请配置项目自己的 HTTPS 更新地址和对应的更新清单。
 
 ## 中文文献与知网
 
@@ -68,7 +72,7 @@ Citation Source: Crossref
 Citation Updated: 2026-12-30
 ```
 
-0.2.0 只写这三个字段。切换来源时，新结果整组替换旧结果，包括数据库明确返回的 0。查询失败、取消或无法可靠匹配时，原值保留。隐藏的分来源列只在当前结果属于该来源时显示数值。历史设置和重复查询所有来源的菜单已移除。
+插件只写这三个字段。切换来源时，新结果整组替换旧结果，包括数据库明确返回的 0。查询失败、取消或无法可靠匹配时，原值保留。隐藏的分来源列只在当前结果属于该来源时显示数值。历史设置和重复查询所有来源的菜单已移除。
 
 ### 清理旧字段与撤销
 
@@ -94,6 +98,12 @@ npm run build
 
 安装包在 `dist/`。`npm run smoke` 会用公开的整书与章节样例在线测试 Crossref 和 OpenAlex。macOS 上可运行 `npm run test:zotero`，在独立临时配置和数据目录中打开 Zotero，测试 XPI、中文设置页、菜单、计数列、ISBN 查询及知网访问受限时的数据保留。该测试需要联网和桌面环境，目录会打印到终端以便排查。
 
+### 发布正式版
+
+同步修改 `manifest.json`、`package.json` 和锁文件中的版本号，提交后在干净的工作树执行 `npm run release:prepare`。脚本运行测试、构建 XPI，并在 `dist/stable-<版本号>/` 生成安装包、对应源码、`updates.json` 和 `SHA256SUMS`。在同一提交上创建并推送 `v<版本号>` 标签，将这四个文件一起附加到对应的 GitHub 正式版，标记为 Latest。请勿重新压缩安装包，否则清单中的校验值将失效。
+
+发布后检查最新正式版的 `updates.json` 是否可公开下载，并核对其中的版本、链接和安装包 SHA-256。预发布版本请勿标为 Latest。维护自己的分支时，请先更换插件 ID、更新地址和发布脚本中的仓库地址。
+
 ## 来源与许可
 
-从上游提交 `28b2e05` 派生，保留上游图标、原始说明和致谢，重构为独立 TypeScript 模块。参见 [上游说明](UPSTREAM.md) 和 [MPL-2.0](LICENSE)。此本地版本与同名的 `-source.zip` 源码包一起提供。中文翻译器字段参考 [CNKI.js](https://github.com/l0o0/translators_CN/blob/master/CNKI.js)，未打包第三方翻译器代码。知网批量检索参考 [Jasminum](https://github.com/l0o0/jasminum) 的列表检索思路，独立实现请求、匹配和断点处理。
+从上游提交 `28b2e05` 派生，保留上游图标、原始说明和致谢，重构为独立 TypeScript 模块。参见 [上游说明](UPSTREAM.md) 和 [MPL-2.0](LICENSE)。发行版与同名的 `-source.zip` 源码包一起提供。中文翻译器字段参考 [CNKI.js](https://github.com/l0o0/translators_CN/blob/master/CNKI.js)，未打包第三方翻译器代码。知网批量检索参考 [Jasminum](https://github.com/l0o0/jasminum) 的列表检索思路，独立实现请求、匹配和断点处理。
