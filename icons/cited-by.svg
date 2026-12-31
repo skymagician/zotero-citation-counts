@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
+  <title>@</title>
+  <style>
+    svg { stroke: #535358; }
+    @media (prefers-color-scheme: dark) { svg { stroke: #d5d5da; } }
+    @media (forced-colors: active) { svg { stroke: CanvasText; } }
+  </style>
+  <g stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="7.75" cy="8" r="2.8"/>
+    <path d="M10.55 5.3v4.15c0 2.84 4.05 2 4.05-1.45A6.6 6.6 0 1 0 11.4 13.66"/>
+  </g>
+</svg>

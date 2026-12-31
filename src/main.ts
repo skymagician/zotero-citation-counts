@@ -438,8 +438,8 @@ function registerMenu(id: string) {
   });
 }
 
-function registerColumns(id: string) {
-  for (const options of citationColumns(id, Zotero.locale)) {
+function registerColumns(id: string, rootURI: string) {
+  for (const options of citationColumns(id, Zotero.locale, rootURI)) {
     const key = Zotero.ItemTreeManager.registerColumn(options);
     if (!key) throw Error('Column registration failed');
     columnKeys.push(key);
@@ -475,11 +475,11 @@ async function periodic() {
   }
   if (queue.size) schedule();
 }
-export async function start({ id }: { id: string }) {
+export async function start({ id, rootURI }: { id: string; rootURI: string }) {
   stopped = false;
   menuID = registerMenu(id);
   if (!menuID) throw Error('Menu registration failed');
-  registerColumns(id);
+  registerColumns(id, rootURI);
   paneID = await Zotero.PreferencePanes.register({
     pluginID: id,
     src: 'preferences.xhtml',

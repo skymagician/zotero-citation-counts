@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Citation Counts Plus",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Track citation counts for articles, books and chapters across CNKI and international indexes.",
   "applications": { "zotero": {
     "id": "citation-counts-plus@zotero-tools.local",

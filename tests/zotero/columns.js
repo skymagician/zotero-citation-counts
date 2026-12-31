@@ -20,22 +20,39 @@ async function inspectColumns(win) {
     const cells = [...cell.parentNode.children].filter((e) => e.classList.contains('cell'));
     const h = head.getBoundingClientRect(),
       c = cell.getBoundingClientRect();
-    const start = (e) => {
+    const label = head.querySelector('.label');
+    const icon = label.querySelector('.icon-bg');
+    if (!icon) throw Error('Missing native @ icon');
+    icon.dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true }));
+    cell.dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true }));
+    const mid = (rect) => rect.left + rect.width / 2;
+    const textCenter = (e) => {
       const range = document.createRange();
       range.selectNodeContents(e);
-      return range.getBoundingClientRect().left;
+      return mid(range.getBoundingClientRect());
     };
     return {
-      labels: header.map((e) => e.textContent),
+      labels: header.map((e) => e.querySelector('.label')?.title || e.textContent),
+      hover: label.title,
+      icon: win.getComputedStyle(icon).backgroundImage.includes('icons/cited-by.svg'),
+      iconWidth: icon.getBoundingClientRect().width,
+      padding: win.getComputedStyle(cell).paddingInlineStart,
+      countHover: cell.title,
+      clipped: cell.scrollWidth > cell.clientWidth,
       cells: cells.length,
       width: h.width,
       offset: Math.abs(h.x - c.x),
       delta: Math.abs(h.width - c.width),
-      textOffset: Math.abs(start(head.querySelector('.label')) - start(cell)),
+      iconOffset: Math.abs(mid(icon.getBoundingClientRect()) - mid(h)),
+      textOffset: Math.abs(textCenter(cell) - mid(c)),
     };
   }
   await wait();
   const initial = measure();
+  const image = new win.Image();
+  image.src = own.iconPath;
+  await image.decode();
+  if (image.naturalWidth !== 16) throw Error('Failed to load @ asset');
   const old = manager.registerColumn({
     pluginID: 'driver@ccp.test',
     dataKey: 'oldCitations',
@@ -66,9 +83,21 @@ async function inspectColumns(win) {
     );
     return measure();
   }
-  const resized = resize(own.dataKey, 12);
+  // Exercise Zotero's actual drag clamp, which adds 16px for text headers.
+  const index = tree._getVisibleColumns().findIndex((c) => c.dataKey === own.dataKey);
+  const target = document.querySelector(
+    '.virtualized-table-header .resizer.' + win.CSS.escape(own.dataKey)
+  );
+  const drag = { button: 0, target, stopPropagation() {}, clientX: 100000 };
+  tree._handleResizerDragStart(index, drag);
+  await wait();
+  tree._handleResizerDrag(drag);
+  tree._handleResizerDragStop(drag);
+  await wait();
+  const narrow = measure();
+  const resized = resize(own.dataKey, 30);
   const unrelated = resize('firstCreator', 10);
-  return { initial, both, after, resized, unrelated };
+  return { initial, both, after, narrow, resized, unrelated };
 }
 
 // Use two synthetic records in an isolated profile. Hold the HTTP response

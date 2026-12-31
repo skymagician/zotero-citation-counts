@@ -72,8 +72,17 @@ if (process.env.CCP_LAYOUT_ONLY==='1') {
   for (const [name, state] of Object.entries(r.layout)) {
     assert.equal(state.cells,state.labels.length);
     assert.equal(new Set(state.labels.filter(Boolean)).size,state.labels.filter(Boolean).length);
-    assert.ok(state.offset<1 && state.delta<1 && state.textOffset<1);
-    assert.equal(state.width,['resized','unrelated'].includes(name) ? 100 : 88);
+    assert.ok(state.offset<1 && state.delta<1 && state.iconOffset<1);
+    assert.ok(state.icon && state.iconWidth === 16);
+    assert.equal(state.hover,'Cited by');
+    assert.equal(state.padding,'1px');
+    if (name === 'narrow') {
+      assert.equal(state.width,18);
+      if (state.clipped) assert.equal(state.countHover,'634');
+    } else {
+      assert.ok(state.textOffset < 1 && !state.clipped);
+      assert.equal(state.width,['resized','unrelated'].includes(name) ? 48 : 36);
+    }
   }
   assert.equal(r.layout.after.labels.filter(s=>s==='Cited by').length,1);
   assert.ok(!r.layout.after.labels.includes('Citations'));

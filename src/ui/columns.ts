@@ -10,24 +10,24 @@ const widths: Record<Source, string> = {
   'INSPIRE-HEP': '120',
 };
 
-export function citationColumns(pluginID: string, locale: string) {
+export function citationColumns(pluginID: string, locale: string, rootURI: string) {
   const zh = locale.startsWith('zh');
   return [undefined, ...sources].map((source) => ({
     pluginID,
     // Keep the existing data keys so users retain column order, visibility and sorting.
     dataKey: 'ccp' + (source || 'total').replace(/\W/g, ''),
-    // Zotero uses the displayed label as a React key. Sharing "Citations" with
-    // the original extension can leave a stale header after a hot disable.
-    label:
-      source === 'CNKI' ? (zh ? '知网被引' : 'CNKI cites') : source || (zh ? '被引次数' : 'Cited by'),
+    // Native icon columns use the label in the picker and as the hover title.
+    // Keeping iconPath off the provider columns preserves their text headers.
+    label: source === 'CNKI' ? (zh ? '知网被引' : 'CNKI cites') : source || 'Cited by',
+    ...(!source && { iconPath: rootURI + 'icons/cited-by.svg' }),
     sortReverse: true,
     // Zotero appends px internally. staticWidth reserves the chosen width but,
     // unlike fixedWidth, still lets the native divider resize it.
-    width: source ? widths[source] : '88',
+    width: source ? widths[source] : '36',
     flex: 0,
     staticWidth: true,
     fixedWidth: false,
-    minWidth: 32,
+    minWidth: source ? 32 : 18,
     hidden: !!source,
     columnPickerSubMenu: !!source,
     zoteroPersist: ['width', 'hidden', 'sortDirection'],
@@ -39,7 +39,10 @@ export function citationColumns(pluginID: string, locale: string) {
       const cell = doc.createElementNS('http://www.w3.org/1999/xhtml', 'span');
       cell.className = 'cell ' + column.className;
       cell.style.fontVariantNumeric = 'tabular-nums';
-      // Use the same logical start edge and padding as native text headers.
+      if (!source) {
+        cell.style.textAlign = 'center';
+        cell.style.paddingInline = '1px';
+      }
       cell.textContent = data ? String(Number(data)) : '';
       return cell;
     },
