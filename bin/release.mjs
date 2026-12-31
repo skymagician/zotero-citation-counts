@@ -26,6 +26,16 @@ const source = name + '-source.zip';
 const dir = join('dist', 'stable-' + version);
 const asset = (file) => join(dir, file);
 const input = join('dist', xpi);
+for (const file of [
+  'LICENSE',
+  'UPSTREAM.md',
+  'README.md',
+  'README.zh-CN.md',
+  ...git('ls-files', 'docs/*.png').split('\n'),
+]) {
+  const packaged = execFileSync('unzip', ['-p', input, file]);
+  assert.ok(packaged.equals(readFileSync(file)), 'Missing or stale release file: ' + file);
+}
 assert.deepEqual(
   JSON.parse(execFileSync('unzip', ['-p', input, 'manifest.json'], { encoding: 'utf8' })),
   manifest

@@ -17,6 +17,10 @@ for (const entry of [
   'LICENSE',
   'UPSTREAM.md',
   'README.md',
+  'README.zh-CN.md',
+  'docs/library-en.png',
+  'docs/progress-en.png',
+  'docs/settings-en.png',
 ]) {
   cpSync(entry, 'build/' + entry, { recursive: true, filter: (p) => !p.endsWith('.DS_Store') });
 }

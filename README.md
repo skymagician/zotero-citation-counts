@@ -1,70 +1,92 @@
-# Citation Counts Plus · 被引次数 Plus
+# Citation Counts Plus
 
-Zotero 10–11 桌面插件，基于 [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts) 的独立分支。当前为 0.2.4，已用 macOS 上的 Zotero 11.0.1 Beta 中英文界面实测。Zotero 10 及其他操作系统尚未实机验证。
+[Download the latest release](https://github.com/skymagician/zotero-citation-counts/releases/latest) · [中文说明](README.zh-CN.md) · [MPL 2.0](LICENSE)
 
-## 安装和第一次使用
+Look up citation counts for articles, books and individual chapters in **Zotero**. Sort your library by the `@` column and check the source and date of each count in **Extra**.
 
-1. 从 [GitHub Releases](https://github.com/skymagician/zotero-citation-counts/releases/latest) 下载后缀为 `.xpi` 的安装包。在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」，打开刚下载的文件。
-2. 如果还在使用原版，建议先关闭原版的自动更新或停用原版，避免两个插件同时更新 Extra。新插件有独立的 ID、偏好设置和列表列。
-3. 选中一本有 ISBN 的书或有 DOI 的论文，右键选「更新被引次数 → 智能更新」。在列表表头的右键菜单中可以打开「Cited by」及各来源的独立列。主列用 `@` 图标显示，悬停可见「Cited by」。点击 `@` 按被引次数从高到低排序（⌄），再次点击改为从低到高（⌃）。选择其他排序列后，箭头随之移走。数字居中，默认宽度 36 像素，最窄可调至 18 像素。升级会保留已保存的列宽，可拖动分隔线调整。空白表示未知，按主列排序时放在末尾。数字 0 表示数据库明确返回零。
-4. 「设置 → 被引次数 Plus」可调整首选来源、题名检索、启用的数据库与被引次数更新频率。默认关闭新条目自动查询和定期更新。
+<img src="docs/library-en.png" width="683" alt="Zotero sorted by Cited by, with counts descending from 128 to zero and an unknown count last">
 
-### 插件自动更新
+*The screenshots use a sample library and illustrative counts.*
 
-从 0.2.1 起，Zotero 通过 [GitHub 最新正式版的更新清单](https://github.com/skymagician/zotero-citation-counts/releases/latest/download/updates.json) 检查版本，并按插件管理器的自动更新设置安装兼容的新版。每次更新使用固定版本的 XPI 链接和 SHA-256 校验值。也可在插件管理器的齿轮菜单中手动检查更新。
+## Get started
 
-0.2.0 及更早的 Plus 版本使用占位地址，需要从文件覆盖安装一次。无需卸载，原有设置会保留。升级插件不会开启文献的自动查询。
+1. Download the **`.xpi`** file from [Releases](https://github.com/skymagician/zotero-citation-counts/releases/latest). In Zotero, open **Tools → Plugins**, click the gear and choose **Install Plugin From File…**.
+2. If you use the [original plugin](https://github.com/tangzhao20/zotero-citation-counts), disable it to avoid duplicate columns and competing updates to Extra. Plus has its own plugin ID and settings.
+3. Select one or more items, right-click and choose **Update citation counts → Smart update**. For a first try, pick an article with a DOI or a book with an ISBN.
+4. Hover over `@` to see **Cited by**. If the column is hidden, right-click a column header and enable **Cited by**.
 
-### 批量更新和进度
+**Compatibility** — Zotero 10 and 11 desktop. Tested on macOS with Zotero 11.0.1 Beta in English and Chinese. Zotero 10, Windows and Linux have yet to be tested.
 
-选中多篇文献后使用右键「更新被引次数 → 智能更新」。国际来源默认首选 Crossref，中文首选知网。已有的自定义首选项继续保留。智能更新和指定 Crossref 更新时，首选 Crossref 的 DOI 可按每组最多 40 条查询。插件按 DOI 对应结果，并继续检查书名、书章与版本。
+### Read and sort counts
 
-批量查询和确认后的批量写入会在文献库窗口右下角显示进度、已处理数量、成功数、跳过数和当前来源或步骤。取消会停止后续处理，已保存的记录会保留。结束后结果保留 30 秒，可提前关闭。单条查询仍使用原生提示。
+Click `@` once for highest first (⌄) and again for lowest first (⌃). The arrow follows the active sort column. A **zero** means the index reported zero citations. A **blank** means the count is unknown. Blanks stay at the bottom in either direction.
 
-「导入 Crossref JSON…」接受可信的 Crossref 作品列表（数组或 `message.items`）。仅对选中条目做匹配，已有 DOI 的条目必须匹配该 DOI。无 DOI 时核对同名作品的作者、出版信息或 ISBN。先检查数量和预览，再确认写入。日期是导入日期。请使用刚查询的结果，避免以旧数据覆盖新数值。
+The column starts at 36 pixels and can shrink to 18. Drag its divider to resize it. At narrow widths, hover over a clipped count to read the full number. Upgrades preserve your saved width. Optional columns for each source show a value only when that source supplied the current count.
 
-## 中文文献与知网
+### Update a selection
 
-- 选中多篇文献，右键选择「更新被引次数 → 中国知网 CNKI」或「智能更新」。允许题名检索时，批处理按题名和第一作者在后台检索知网列表。一批共用 Zotero 的会话，不逐篇打开文章窗口。每次最多合查 4 篇，按题名、作者、刊名、年份或文件标识核对，不按行序写入。合查未找到对应题名时回到单篇列表检索。只写明确返回的被引数字，空白不记为零。
-- 服务器确实要求验证时，每批最多自动打开一次知网检索页。请在知网页面按提示操作。出现结果后自动继续，也可以关窗或点击「已验证，继续」重试当前查询。两分钟没有完成验证或知网再次要求验证时，未能查询的条目留待重试。点击「本批跳过知网」会主动放弃本轮剩余的知网查询。自动任务不会弹验证窗。
-- 临时限流时按服务器的等待时间退避，最多等待 90 秒后重试一次。若需要更长时间、再次限流或验证失效，停止向知网发请求，继续处理其他来源适用的条目。故障项单列为「待重试」，保留旧计数。右键「继续上次的批量更新…」只重跑待重试和未处理的条目。智能更新在正常检索无匹配时按偏好尝试其他来源。
-- 单条手动查询仍可用知网详情页。关闭题名检索时不会按题名检索列表，批量查询仅使用可用的文献链接。网络检索会发送检索所需的题名和第一作者等书目信息。插件不代填密码、不解决验证码、不复制其他浏览器的会话。
-- 手动的多条知网查询和含知网的智能更新会在本机偏好中保存一份进度，内容为查询模式、文献库编号、条目键及处理位置。每处理完一条更新进度。重新启动 Zotero 后仍可从中断的条目继续，已删除和只读条目会跳过。全部完成后清空进度。另开同类批次会先询问。登录后的页面结果因机构权限及知网页面结构而异。
-- 单条查询时可用「打开知网页面…」。在 Zotero 打开的窗口内完成登录或验证，找到正确文献。保持窗口打开，回到原条目选择「读取已打开的知网页面…」，核对候选项后输入序号。如页面布局不受支持，可用「录入知网被引次数…」输入已核对的数字。
-- 中文图书可以通过「打开知网页面…」访问[中国图书引证统计分析数据库](https://cbad.cnki.net/)。该服务需要相应访问权限。首版支持表格导入和手动录入，不提供该库的后台批量在线采集。也可明确指定 Crossref 或 OpenAlex 查询被收录的中文书。
-- 默认中文条目在智能更新时只查知网。选择国际首选来源或勾选允许其他国际数据库后，相关题名和标识符可能发往这些来源。手动指定某数据库会直接使用该来源。
+**Smart update** starts with CNKI for Chinese works and Crossref for other works by default. It stops at the first reliable match. You can also choose a specific index from **Update citation counts**. Indexes cover different publications, so the plugin keeps one result and never adds counts together.
 
-### 从表格批量导入
+For a batch, the progress panel shows the current source, how many items have been processed and how many were updated or skipped. **Cancel** stops further work and keeps saved results.
 
-从有权限访问的知网结果或导出的表格中，复制**包含表头**的单元格。回到 Zotero 选中对应条目，右键选「更新被引次数 → 导入剪贴板中的知网表格…」。插件仅在执行此命令时读取剪贴板。核对预览后确认。以下是支持的示例，内容为模拟数据。
+<img src="docs/progress-en.png" width="392" alt="Crossref batch at 65 percent with 25 updates and one skipped item out of 40">
 
-```text
-题名	作者	年份	被引次数
-城市空间研究	王明	2022	35
-```
+## Sources and matching
 
-```text
-书名	ISBN	总被引频次
-示例书名	9780306406157	128
-```
+Open **Settings → Citation Counts Plus** to choose preferred sources, enable title searches or schedule automatic checks. By default, Chinese works stay on CNKI. To try other indexes after a normal search finds no match, enable **Include other international indexes for Chinese works**.
 
-支持 Excel 等应用复制的制表符文本及带表头的 CSV 文本。可通过 DOI、图书 ISBN 或题名加第一作者和年份匹配。仅处理选中的可编辑条目，不会新建文献。整书表格不会写入书章。重复匹配、无法识别的数字、缺少必要信息的行会跳过。导入日期代表本次录入时间。
+<img src="docs/settings-en.png" width="587" alt="Search source settings with CNKI for Chinese works, Crossref for other works and automatic updates off">
 
-## 匹配及来源
-
-| 条目 | 检索方式 |
+| Item type | How the plugin checks a match |
 | --- | --- |
-| 图书 | DOI、ISBN、题名和作者等。ISBN-10 会校验并转为 ISBN-13 |
-| 书章 | 独立章节 DOI，或同一 ISBN 下核对章节题名、作者和所属书名 |
-| 期刊论文、会议论文、学位论文、预印本、报告 | 按来源使用 DOI、arXiv ID、知网标识符，或题名结合作者及年份等信息 |
+| Book | Uses a DOI, ISBN or title and author. Checks ISBN-10 digits and converts valid numbers to ISBN-13. |
+| Book chapter | Uses a chapter DOI or checks the chapter title, author and book title against results for the ISBN. A whole-book count stays with the book. |
+| Journal article, conference paper, thesis, preprint or report | Uses a DOI, arXiv ID, CNKI identifier or a combination of title, author, year and publication details, depending on the index. |
 
-智能更新依次尝试已启用的适用来源，遇到可信结果即停止。只保留最近一次成功的结果。各数据库收录范围不同，计数不会相加。手动指定某来源更新也会更新主列。单条可使用「手动匹配文献…」核对候选，自动任务和批量更新会跳过不确定的匹配。
+- **Crossref** groups up to 40 DOIs per request when it is the first source. Book lookups check up to three ISBNs per item and the first 100 results per ISBN.
+- **OpenAlex** can use Crossref, when enabled, to find a matching DOI from an ISBN.
+- **Semantic Scholar** and **INSPIRE-HEP** work primarily with DOI and arXiv identifiers.
+- **CNKI** supports background searches for Chinese papers and table imports for papers and books.
 
-OpenAlex 可以使用启用的 Crossref 将 ISBN 解析为经核对的 DOI。Crossref 每个 ISBN 最多查前 100 条，每个条目最多尝试 3 个 ISBN。检索到同一 ISBN 下的多个章节时，不会将第一条当作整书。Semantic Scholar 和 INSPIRE-HEP 主要处理带 DOI 或 arXiv 编号的论文。数据库无收录时无法保证获取计数。
+If several works look alike, select one item and choose **Update citation counts → Choose a match…** to review candidates. Batch and automatic checks skip ambiguous results.
 
-## Extra 及旧格式
+## CNKI batches
 
-每个键单独一行，按 [Zotero Extra 的冒号惯例](https://www.zotero.org/support/kb/item_types_and_fields#citing_fields_from_extra)保存。以下为插件自定义字段示例，不属于官方定义的 CSL 变量。
+Select the items and choose **Update citation counts → CNKI** or **Smart update**. With title searches enabled, the plugin uses one Zotero browser session to search in the background for up to four works at a time. It checks each result against the item metadata and retries missing titles individually. With title searches off, it uses available item links.
+
+- **Verification.** If CNKI asks you to sign in or verify, the plugin opens at most one verification window per manual batch. Complete the prompt there. The batch continues when results appear. **Continue** or closing the window retries the request. **Skip CNKI** skips the remaining CNKI lookups in this batch. Automatic checks never open verification windows.
+- **Rate limits.** The plugin retries once if the server asks it to wait up to 90 seconds. A longer wait, another rate limit, a second verification request or a two-minute verification timeout leaves affected items pending. Other eligible work can continue.
+- **Resume.** Choose **Update citation counts → Resume interrupted batch…** to retry deferred and unfinished items, even after restarting Zotero. For manual CNKI and Smart batches involving CNKI, the plugin records the mode, library IDs, item keys and position in local preferences. It clears the checkpoint on completion and asks before replacing a pending batch.
+
+### Check one item or a Chinese book
+
+Choose **Open CNKI page…** for one item. Find the correct record, leave the viewer open and choose **Read open CNKI page…** on that same item. Review the candidates. If the page layout is unsupported, use **Enter CNKI count…** to record a number you verified yourself.
+
+For books, **Open CNKI page…** links to [CNKI's book citation database](https://cbad.cnki.net/). Access depends on your subscription. Use a table import or manual entry for this database. You can also try Crossref or OpenAlex for books they index.
+
+## Import counts
+
+Imports update only selected, editable items. Review the preview before confirming. The plugin records the import date, so use recent data.
+
+**CNKI table.** Copy a table including the header, then choose **Import CNKI table from clipboard…**. The plugin accepts tab-separated cells and CSV. It reads the clipboard only when you run this command. These examples show two supported layouts.
+
+```csv
+Title,Author,Year,Citations
+Urban trees and summer temperatures,Morgan,2018,128
+```
+
+```csv
+Title,ISBN,Citations
+The Atlas of Coastal Cities,9780306406157,95
+```
+
+Rows match by DOI, book ISBN or title with first author and year. The importer skips ambiguous matches, invalid counts and incomplete rows. It never creates new items or applies a book total to a chapter.
+
+**Crossref JSON.** Choose **Import Crossref JSON…** and open a trusted array of works or a response containing `message.items`. An existing DOI must match. For items without a DOI, the plugin checks titles and supporting author, publication or ISBN data.
+
+## What gets saved
+
+A successful lookup replaces the previous result in **Extra** using three custom fields in [Zotero's colon-separated format](https://www.zotero.org/support/kb/item_types_and_fields#citing_fields_from_extra). The fields are specific to this plugin.
 
 ```text
 Citation Count: 128
@@ -72,23 +94,30 @@ Citation Source: Crossref
 Citation Updated: 2026-12-30
 ```
 
-插件只写这三个字段。切换来源时，新结果整组替换旧结果，包括数据库明确返回的 0。查询失败、取消或无法可靠匹配时，原值保留。隐藏的分来源列只在当前结果属于该来源时显示数值。历史设置和重复查询所有来源的菜单已移除。
+Switching sources replaces all three lines, including when the new count is zero. A failed or ambiguous lookup leaves the old result in place. Unrelated Extra fields are preserved.
 
-### 清理旧字段与撤销
+### Clean up older formats
 
-选中条目，选择「更新被引次数 → 预览并清理引用字段…」。此操作在本机处理。插件读取旧主字段、各来源的计数与日期、原版带日期的计数、知网的 `CNKICite` 和带时间戳的旧版 `GSCC`，优先采用日期最新的一组。同日以主字段为准。没有原始日期的记录不补造日期。清理会移除旧的来源明细、`Citation History` 和无效占位符 `CNKICite: (`。其他 Extra 字段、普通备注与重复的 CSL 作者键保留。
+**Preview citation cleanup…** runs locally. It recognizes older counts with dates, per-source fields, `CNKICite` and timestamped `GSCC` entries. It keeps the most recent dated result, preferring the main count in a tie, and leaves an unknown date unset. Cleanup removes obsolete source details, `Citation History` and invalid placeholders while preserving other notes and repeated CSL author fields.
 
-清理前的 Extra 以明文保存在 Zotero 本机配置目录下的 `citation-counts-plus/cleanup-库编号-条目键.json`。每条保留最近一次清理备份，与 0.1.2 的迁移备份分开。选中对应条目，选择「恢复引用字段备份…」可撤销上次清理。若清理后 Extra 有变动，恢复操作会跳过该条目。备份不包含一般查询或导入前的记录。
+Before cleanup the plugin saves one plain-text backup per item under `citation-counts-plus/cleanup-<libraryID>-<itemKey>.json` in the Zotero profile. **Restore citation backup…** restores the last cleanup only if Extra has stayed unchanged since then. Regular lookups and imports do not create cleanup backups.
 
-## 自动任务和隐私
+## Automatic checks and privacy
 
-新增条目和定期任务仅处理个人库。定期任务在插件启动时及之后每天检查设置的间隔，只更新已有 `Citation Updated` 且到期的条目。手动操作也可处理具有编辑权限的群组条目，保存的 Extra 将遵循 Zotero 原有同步设置。
+- New-item checks and periodic refreshes are off by default. Both apply only to **My Library**. At startup and daily thereafter, the plugin checks which items with a `Citation Updated` date are due under the selected 7, 30 or 90 day interval.
+- Manual updates also work in editable group libraries. Extra follows your Zotero sync settings.
+- Searches can send identifiers, links, titles and first authors to the selected indexes. Attachments and the full Extra field stay local during lookups. Optional API keys are stored unencrypted in local preferences.
+- CNKI uses Zotero's own browser session. You handle sign-in and verification. The plugin neither saves passwords nor copies cookies from other browsers.
 
-请求按数据库限速，遇到登录要求或限额会暂停该来源。仅在当前批次内缓存部分 API 响应。检索会发送必要的文献标识、链接、题名或第一作者，不上传附件或完整 Extra。选填的 API Key 保存在本地偏好中，未加密。知网页面使用 Zotero 自己的浏览器会话，插件不保存密码或复制外部浏览器 Cookie。
+### Plugin updates
 
-## 开发与验证
+Starting with v0.2.1, Zotero checks the [update feed](https://github.com/skymagician/zotero-citation-counts/releases/latest/download/updates.json) according to your plugin update settings. Each entry points to a versioned XPI and includes its SHA-256 digest. You can also check for updates from the gear menu in **Tools → Plugins**.
 
-使用 Node.js 22.18+、npm 和系统 zip，在源码目录执行以下命令。
+For v0.2.0 or earlier, install the latest XPI over the existing copy once. Your settings are preserved. Upgrading the plugin leaves automatic citation checks off unless you enabled them.
+
+## Build and test
+
+Use Node.js 22.18 or later, npm and the `zip` command.
 
 ```sh
 npm ci
@@ -96,14 +125,26 @@ npm test
 npm run build
 ```
 
-安装包在 `dist/`。`npm run smoke` 会用公开的整书与章节样例在线测试 Crossref 和 OpenAlex。macOS 上可运行 `npm run test:zotero`，在独立临时配置和数据目录中打开 Zotero，测试 XPI、中文设置页、菜单、计数列、ISBN 查询及知网访问受限时的数据保留。该测试需要联网和桌面环境，目录会打印到终端以便排查。
+The XPI is written to `dist/`. The desktop tests use isolated profiles and data directories on macOS.
 
-### 发布正式版
+| Command | Coverage |
+| --- | --- |
+| `npm run test:columns` | Header alignment, resizing, tooltips and both sort directions in Zotero |
+| `npm run test:cnki` | A 213-item batch with simulated CNKI responses and a verification prompt |
+| `npm run test:zotero` | Plugin loading, Chinese settings, item menus, columns, ISBN lookup and restricted CNKI access. Requires a network connection. |
+| `npm run smoke` | Live Crossref and OpenAlex book and chapter lookups |
 
-同步修改 `manifest.json`、`package.json` 和锁文件中的版本号，提交后在干净的工作树执行 `npm run release:prepare`。脚本运行测试、构建 XPI，并在 `dist/stable-<版本号>/` 生成安装包、对应源码、`updates.json` 和 `SHA256SUMS`。在同一提交上创建并推送 `v<版本号>` 标签，将这四个文件一起附加到对应的 GitHub 正式版，标记为 Latest。请勿重新压缩安装包，否则清单中的校验值将失效。
+<details>
+<summary>Prepare a release</summary>
 
-发布后检查最新正式版的 `updates.json` 是否可公开下载，并核对其中的版本、链接和安装包 SHA-256。预发布版本请勿标为 Latest。维护自己的分支时，请先更换插件 ID、更新地址和发布脚本中的仓库地址。
+Update the version in `manifest.json`, `package.json` and `package-lock.json`. Commit the changes and run `npm run release:prepare` from a clean working tree. Tag the same commit as `v<version>`. Attach the XPI, corresponding source ZIP, `updates.json` and `SHA256SUMS` from `dist/stable-<version>/` to the GitHub release.
 
-## 来源与许可
+Mark only stable releases as latest. Verify the public update feed and the SHA-256 of the downloaded XPI. Repacking the XPI changes its digest. For an independent fork, change the plugin ID, update URL and repository references in the release script first.
 
-从上游提交 `28b2e05` 派生，保留上游图标、原始说明和致谢，重构为独立 TypeScript 模块。参见 [上游说明](UPSTREAM.md) 和 [MPL-2.0](LICENSE)。发行版与同名的 `-source.zip` 源码包一起提供。中文翻译器字段参考 [CNKI.js](https://github.com/l0o0/translators_CN/blob/master/CNKI.js)，未打包第三方翻译器代码。知网批量检索参考 [Jasminum](https://github.com/l0o0/jasminum) 的列表检索思路，独立实现请求、匹配和断点处理。
+</details>
+
+## Credits and license
+
+Citation Counts Plus is a fork of [tangzhao20/zotero-citation-counts](https://github.com/tangzhao20/zotero-citation-counts/tree/28b2e05373d8a34d27586b1141c3927e1a609451). It retains the original icons and [upstream acknowledgements](UPSTREAM.md). [Jasminum](https://github.com/l0o0/jasminum) informed the CNKI search workflow and [CNKI.js](https://github.com/l0o0/translators_CN/blob/master/CNKI.js) provided a field reference. The plugin implements its own search, matching and resume logic.
+
+Released under the [Mozilla Public License 2.0](LICENSE), the same license as the upstream project. Each [release](https://github.com/skymagician/zotero-citation-counts/releases) includes the corresponding source archive alongside the XPI.
