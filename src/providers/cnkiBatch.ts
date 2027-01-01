@@ -1,6 +1,7 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-import { normalize, numberValue } from '../core/model.ts';
-import type { Candidate, Work } from '../core/model.ts';
+import { normalize } from '../core/model.ts';
+import { emptyGrid, gridMatch, parseGrid, type GridPage } from './cnkiGrid.ts';
+import type { Work } from '../core/model.ts';
 
 const origin = 'https://kns.cnki.net';
 const grid = origin + '/kns8s/brief/grid';
@@ -58,55 +59,6 @@ export function gridForm(works: Work[]) {
   }).toString();
 }
 
-export type Row = Candidate & { filename: string; early: boolean };
-export function gridRows(doc: Document): Row[] {
-  const rows: Row[] = [];
-  for (const tr of doc.querySelectorAll('table tbody tr')) {
-    const val = (sel: string) => tr.querySelector(sel)?.textContent?.trim() || '';
-    const title = val('td.name a,td.title a') || val('td.name,td.title');
-    const author = (val('td.author a') || val('td.author')).split(/[;,，；、]/)[0].trim();
-    const count = numberValue(val('td.quote,td.cited,td.cited-count'));
-    if (!title || count === undefined) continue;
-    rows.push({
-      title,
-      author,
-      count,
-      source: 'CNKI',
-      venue: val('td.source a') || val('td.source'),
-      year: val('td.date,td.year').match(/(?:19|20)\d{2}/)?.[0],
-      filename: tr.querySelector('[data-filename]')?.getAttribute('data-filename') || '',
-      early: /首发|录用定稿|优先出版/.test(val('td.name,td.title')),
-    });
-  }
-  return rows;
-}
-
-export function gridMatch(w: Work, rows: Row[]) {
-  let filename = '';
-  try {
-    filename = new URL(w.cnki).searchParams.get('filename') || '';
-  } catch {}
-  const list = rows
-    .filter((r) => normalize(w.title) && normalize(w.title) === normalize(r.title))
-    .filter((r) => {
-      if (w.author && r.author && normalize(w.author) !== normalize(r.author)) return false;
-      const sameJournal = !!normalize(w.venue) && normalize(w.venue) === normalize(r.venue);
-      if (w.type === 'journalArticle' && w.venue && r.venue && !sameJournal) return false;
-      if (filename && r.filename && filename.toLowerCase() === r.filename.toLowerCase()) return true;
-      if (!normalize(w.author) || normalize(w.author) !== normalize(r.author)) return false;
-      if (w.year && r.year && w.year !== r.year) {
-        // CNKI dates online-first papers before their print issue.
-        return (
-          sameJournal &&
-          Math.abs(Number(w.year) - Number(r.year)) === 1 &&
-          (r.early || /CAPJ/i.test(w.cnki))
-        );
-      }
-      return sameJournal || !!(w.year && r.year && w.year === r.year);
-    });
-  return list.length === 1 ? list[0] : undefined;
-}
-
 export type GridReply = { status: number; html: string; retryAfter?: string; url?: string };
 export async function postGrid(works: Work[]): Promise<GridReply> {
   // Same Zotero session as the verification window. No credentials are copied.
@@ -157,21 +109,29 @@ export function readReply(reply: GridReply, parse: (html: string) => Document) {
     if (Number(body?.code) === 429) throw Error('throttle');
     throw Error('response');
   }
-  const doc = parse(html);
+  let doc: Document;
+  try {
+    doc = parse(html);
+  } catch {
+    throw Error('cnkiLayout');
+  }
   // A dormant captcha or login template after the result table is not a challenge.
-  if (doc.querySelector('td.name,td.title')) return gridRows(doc);
   if (/安全验证|验证码|访问异常|请登录|登录|captcha/i.test(doc.title)) throw Error('access');
-  if (doc.querySelector('table.result-table-list,.no-result,.no-result-box,.no-data')) return [];
+  // Parse only the detached response. An unused "no data" template or a
+  // hidden captcha must not turn a layout failure into a miss or a prompt.
+  for (const el of doc.querySelectorAll('script,style,template,[hidden],[aria-hidden="true"]'))
+    el.remove();
+  const page = parseGrid(doc);
+  if (page && (page.rows.length || page.missing.size)) return page;
   if (
-    doc.querySelector(
-      '#captcha-element:not([hidden]), #slideVerify:not([hidden]), #loginForm input[type=password]'
-    ) ||
+    doc.querySelector('#captcha-element, #slideVerify, #loginForm input[type=password]') ||
     /请完成.{0,6}验证|拖动.{0,12}拼图/.test(doc.body?.textContent || '')
   )
     throw Error('access');
   if (/没有找到|未找到|暂无数据|没有检索|没有符合|未检索到|暂无相关/.test(doc.body?.textContent || ''))
-    return [];
-  throw Error('response');
+    return emptyGrid();
+  if (page) return page;
+  throw Error('cnkiLayout');
 }
 
 type Options = {
@@ -189,8 +149,9 @@ export function gridBatch(opts: Options) {
     blocked = '',
     next = 0,
     failures = 0,
+    layoutFailures = 0,
     groupSize = 4;
-  const prefetched = new Map<string, Row[]>();
+  const prefetched = new Map<string, GridPage>();
   const wait = async (ms: number) => {
     if (ms <= 0) return;
     if (opts.delay) await opts.delay(ms);
@@ -212,9 +173,9 @@ export function gridBatch(opts: Options) {
       try {
         reply = await (opts.post || postGrid)(works);
         if (opts.cancelled()) throw Error('cancel');
-        const rows = readReply(reply, opts.parse);
-        failures = 0;
-        return rows;
+        const page = readReply(reply, opts.parse);
+        failures = layoutFailures = 0;
+        return page;
       } catch (e: any) {
         if (opts.cancelled() || e.message === 'cancel') throw Error('cancel');
         if (e.message === 'access') {
@@ -255,17 +216,21 @@ export function gridBatch(opts: Options) {
           throw Error(blocked);
         }
         if (e.message === 'needLink') throw e;
-        if (e.message === 'response' && works.length > 1) return [];
-        if (!retried && e.message !== 'response') {
+        if (e.message === 'response' || e.message === 'cnkiLayout') {
+          // The site may accept single searches but reject an OR query.
+          if (works.length > 1) return emptyGrid();
+          if (++layoutFailures >= 3) blocked = 'cnkiLayout';
+          throw Error('cnkiLayout');
+        }
+        if (!retried) {
           retried = true;
           opts.status('backoff', 5);
           await wait(5000);
           continue;
         }
         if (++failures >= 3) {
-          // Give intermittent failures time to recover without losing the tail.
-          failures = 0;
-          next = Date.now() + 15000;
+          // Stop hitting a failing service. The queue keeps the remaining keys.
+          blocked = 'cnkiNetwork';
         }
         throw Error('cnkiNetwork');
       }
@@ -276,9 +241,9 @@ export function gridBatch(opts: Options) {
     if (!normalize(work.title) || work.title.length > 480 || work.author.length > 160)
       throw Error('needLink');
     const id = key(work);
-    let list = prefetched.get(id);
+    let page = prefetched.get(id);
     prefetched.delete(id);
-    if (!list) {
+    if (!page) {
       const works = [work];
       if (groupSize > 1 && !blocked) {
         for (const w of opts.upcoming()) {
@@ -293,22 +258,26 @@ export function gridBatch(opts: Options) {
           works.push(w);
         }
       }
-      list = await query(works);
+      page = await query(works);
       if (works.length > 1) {
+        const titles = new Set([...page.missing, ...page.rows.map((r) => normalize(r.title))]);
         let hits = 0;
         for (const w of works) {
-          if (list.some((r) => normalize(r.title) === normalize(w.title))) {
+          if (titles.has(normalize(w.title))) {
             hits++;
-            if (w !== work) prefetched.set(key(w), list);
+            if (w !== work) prefetched.set(key(w), page);
           }
         }
         // Some index configurations do not support disjunctions. Fall
         // back to individual searches instead of treating a miss as zero.
         if (hits <= 1) groupSize = 1;
-        if (!list.some((r) => normalize(r.title) === normalize(work.title))) list = await query([work]);
+        if (!titles.has(normalize(work.title))) page = await query([work]);
       }
     }
-    const match = gridMatch(work, list);
+    if (page.missing.has(normalize(work.title))) throw Error('cnkiMetric');
+    const match = gridMatch(work, page.rows);
+    if (!match && page.rows.some((r) => normalize(r.title) === normalize(work.title)))
+      throw Error('ambiguous');
     return match ? [{ source: 'CNKI' as const, count: match.count }] : [];
   };
 }

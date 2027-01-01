@@ -2,8 +2,9 @@
 # macOS integration test. Only use a fresh profile and data directory.
 set -eu
 cd "$(dirname "$0")/../.."
-app=/Applications/Zotero.app/Contents/MacOS/zotero
+app="${ZOTERO_BIN:-/Applications/Zotero.app/Contents/MacOS/zotero}"
 test -x "$app"
+case "${CCP_NATURAL_SORT:-true}" in true|false) ;; *) echo "CCP_NATURAL_SORT must be true or false" >&2; exit 1 ;; esac
 locale=zh-CN
 if [ "${CCP_LAYOUT_ONLY:-}" = 1 ]; then locale=en-US; fi
 P=$(mktemp -d /tmp/citation-plus.XXXXXX)
@@ -38,6 +39,7 @@ user_pref("extensions.autoDisableScopes", 0);
 user_pref("extensions.update.enabled", false);
 user_pref("extensions.startupScanScopes", 15);
 user_pref("intl.locale.requested", "$locale");
+user_pref("extensions.zotero.naturalSorting", ${CCP_NATURAL_SORT:-true});
 EOF
 "$app" -no-remote -profile "$P/profile" -datadir "$P/data" -skip-bundled-files -skip-feed-updates -debug-text > "$P/log" 2>&1 &
 pid=$!
@@ -69,6 +71,7 @@ if(r.cnkiBatch){
 }
 assert.equal(r.columns.length,6);
 if (process.env.CCP_LAYOUT_ONLY==='1') {
+  assert.equal(r.naturalSorting,process.env.CCP_NATURAL_SORT !== 'false');
   const { sorting, ...layout } = r.layout;
   for (const [name, state] of Object.entries(layout)) {
     assert.equal(state.cells,state.labels.length);
@@ -82,7 +85,7 @@ if (process.env.CCP_LAYOUT_ONLY==='1') {
       if (state.clipped) assert.equal(state.countHover,'634');
     } else {
       assert.ok(state.textOffset < 1 && !state.clipped);
-      assert.equal(state.width,['resized','unrelated'].includes(name) ? 48 : 36);
+      assert.equal(state.width,['resized','unrelated','wider','restored'].includes(name) ? 48 : 36);
     }
   }
   for (const [name, state] of Object.entries(sorting)) {

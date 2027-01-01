@@ -12,6 +12,7 @@ async function startup() {
       )
         throw Error('wrong datadir or profile');
       info.version = Zotero.version;
+      info.naturalSorting = Zotero.Prefs.get('naturalSorting');
       info.locale = Zotero.locale;
       info.columns = Zotero.ItemTreeManager.getCustomColumns().map((c) => [c.label, c.hidden]);
       info.panes = Zotero.PreferencePanes.pluginPanes.map((p) => p.rawLabel);

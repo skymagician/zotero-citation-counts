@@ -18,6 +18,12 @@ export function explain(key: string) {
     cnkiAccess: ['知网需要重新验证，未查项已保留', 'CNKI verification needed. Unresolved items kept.'],
     cnkiNetwork: ['知网未正常响应，待重试', 'CNKI unavailable. Retry pending.'],
     cnkiThrottle: ['知网限流，待重试', 'CNKI rate limit. Retry pending.'],
+    cnkiLayout: ['无法识别知网结果页，保留原值', 'Unrecognized CNKI results page. Previous count kept.'],
+    cnkiMetric: [
+      '无法确认知网被引数，保留原值',
+      'CNKI count unavailable or inconsistent. Previous count kept.',
+    ],
+    isbnIncomplete: ['ISBN 检索结果不完整，保留原值', 'Incomplete ISBN results. Previous count kept.'],
     skipCNKI: ['已跳过本批知网查询', 'CNKI skipped for this batch'],
     resume: [
       '已保存进度，右键选择「继续上次的批量更新」',

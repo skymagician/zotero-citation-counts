@@ -6,6 +6,15 @@ import { cnki, linked } from '../providers/cnki.ts';
 import { byIdentifier, crossref, openalex } from '../providers/international.ts';
 
 export type Mode = Source | 'smart' | 'choose';
+const retryable = new Set(['cnkiAccess', 'cnkiThrottle', 'cnkiNetwork', 'cnkiLayout', 'cnkiMetric']);
+export const retryableCNKI = (code: string) => retryable.has(code);
+const cnkiErrors: Record<string, string> = {
+  access: 'cnkiAccess',
+  network: 'cnkiNetwork',
+  throttle: 'cnkiThrottle',
+  response: 'cnkiLayout',
+  page: 'cnkiMetric',
+};
 export type Settings = Lookup & {
   preferred: Source;
   chinese: Source;
@@ -45,6 +54,7 @@ export async function lookup(
     candidates: Candidate[] = [],
     issues: string[] = [];
   const sequence = order(work, mode, ctx);
+  const book = work.type === 'book' || work.type === 'bookSection';
   if (!sequence.length) issues.push('disabled');
   for (const source of sequence) {
     if (cancelled()) break;
@@ -58,7 +68,20 @@ export async function lookup(
         issues.push('none');
         continue;
       }
-      const list = (await search(work, source, ctx)).filter((c) => compatible(work, c));
+      const found = await search(work, source, ctx);
+      const list = found.filter((c) => compatible(work, c));
+      // A second index may lack the ISBN or edition that ruled out this DOI.
+      // Do not let sparse metadata turn that conflict into an automatic match.
+      if (
+        book &&
+        work.doi &&
+        mode !== 'choose' &&
+        !list.length &&
+        found.some((c) => c.doi === work.doi)
+      ) {
+        issues.push('ambiguous');
+        break;
+      }
       const matches = list.filter((c) => linked(work, c));
       const best = matches.length === 1 ? matches[0] : uniqueMatch(work, list);
       if (best && mode !== 'choose') {
@@ -69,23 +92,32 @@ export async function lookup(
           (c) =>
             c.title &&
             (normalize(c.title) === normalize(work.title) ||
+              (book && !work.title && c.isbns?.some((isbn) => work.isbns.includes(isbn))) ||
               mode === 'choose' ||
               (c.doi === work.doi && !!c.doi))
         );
         candidates.push(...choices);
-        if (choices.length) issues.push('ambiguous');
+        if (choices.length) {
+          issues.push('ambiguous');
+          if (mode !== 'choose' && (source === 'CNKI' || book)) break;
+        }
       }
     } catch (e: any) {
       if (source === 'CNKI' && e instanceof ConfirmedCount) {
         entries.push({ source, count: e.count, date });
         break;
       }
-      issues.push(e.message);
+      const code =
+        source === 'CNKI'
+          ? cnkiErrors[e?.message] || e?.message || 'cnkiLayout'
+          : e?.message || 'response';
+      issues.push(code);
       // A provider outage is not a confirmed absence. Retry these entries
       // later rather than replacing good counts with a different metric.
       if (
-        source === 'CNKI' &&
-        ['cnkiAccess', 'cnkiThrottle', 'cnkiNetwork', 'cancel'].includes(e.message)
+        code === 'cancel' ||
+        code === 'isbnIncomplete' ||
+        (source === 'CNKI' && !['skipCNKI', 'bookAccess', 'needLink'].includes(code))
       )
         break;
     }

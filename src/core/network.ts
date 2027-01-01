@@ -102,6 +102,7 @@ export function network(cancelled: () => boolean, verify?: Access, stop?: () => 
         throw Error(err.status === 429 ? 'throttle' : 'pause');
       }
       if (err.message === 'cancel') throw err;
+      if (source === 'CNKI' && err.message === 'ambiguous') throw err;
       if (err.status === 404) return '';
       const reason =
         err.status === 429

@@ -5,6 +5,12 @@ function same(a?: string, b?: string) {
   return !!normalize(a) && normalize(a) === normalize(b);
 }
 
+function edition(value: string) {
+  // Compare standard edition labels without conflating revisions or translations.
+  const s = normalize(value);
+  return s.match(/^(?:第)?(\d+)(?:(?:st|nd|rd|th)?(?:edition|ed)?|版)$/)?.[1] || s;
+}
+
 function matchesType(work: Work, c: Candidate) {
   if (c.type === work.type) return true;
   // Some indexes group conference and journal papers under "article".
@@ -17,7 +23,7 @@ export function compatible(work: Work, c: Candidate) {
   if (c.type && !matchesType(work, c)) return false;
   if (c.doi && work.doi && c.doi !== work.doi) return false;
   if (work.type === 'book' || work.type === 'bookSection') {
-    if (c.edition && work.edition && !same(c.edition, work.edition)) return false;
+    if (c.edition && work.edition && edition(c.edition) !== edition(work.edition)) return false;
     if (work.isbns.length && c.isbns?.length && !c.isbns.some((id) => work.isbns.includes(id)))
       return false;
     if (work.type === 'bookSection' && c.venue && work.venue && !same(c.venue, work.venue)) return false;
@@ -33,35 +39,22 @@ export function confident(work: Work, c: Candidate): boolean {
     return true;
   }
   if (c.id === 'arxiv:' + work.arxiv && work.arxiv && same(work.title, c.title)) return true;
-  if (
-    work.type === 'book' &&
-    c.type === 'book' &&
-    (!c.title || !work.title) &&
-    c.isbns?.some((id) => work.isbns.includes(id))
-  )
-    return true;
+  // ISBN identifies a publication, not the individual work within it.
+  if (book && !matchesType(work, c)) return false;
   if (!same(work.title, c.title)) return false;
 
   const author = same(work.author, c.author);
   if (work.author && c.author && !author) return false;
   const isbn = c.isbns?.some((id) => work.isbns.includes(id));
+  if (book && work.isbns.length && !isbn) return false;
+  if (work.type === 'bookSection' && (!author || !same(work.venue, c.venue))) return false;
   if (work.year && c.year && work.year !== c.year) {
     // A chapter can appear online the year before the printed volume. Only
     // allow that difference when every other independent identifier agrees.
-    return (
-      work.type === 'bookSection' &&
-      matchesType(work, c) &&
-      !!isbn &&
-      author &&
-      same(work.venue, c.venue) &&
-      Math.abs(Number(work.year) - Number(c.year)) === 1
-    );
+    return work.type === 'bookSection' && !!isbn && Math.abs(Number(work.year) - Number(c.year)) === 1;
   }
   if (work.type === 'book' && isbn) return true;
-  if (book && !matchesType(work, c)) return false;
-  if (work.type === 'bookSection' && !(isbn || same(c.venue, work.venue))) return false;
-  if (work.type === 'book' && work.edition && !same(work.edition, c.edition)) return false;
-  if (work.type === 'book' && work.isbns.length && !isbn) return false;
+  if (book && work.edition && !isbn && !c.edition) return false;
   if (
     ['thesis', 'conferencePaper', 'journalArticle'].includes(work.type) &&
     work.venue &&

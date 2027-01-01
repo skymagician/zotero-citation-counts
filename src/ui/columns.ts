@@ -32,9 +32,14 @@ function prepSort(event: MouseEvent) {
   const head = (event.target as Element)?.closest?.('.virtualized-table-header > .cell');
   if (!head?.querySelector('.ccp-cited-by')) return;
   const view = (head.ownerDocument.defaultView as any)?.ZoteroPane?.itemsView;
-  const prefs = view?.tree?.props?.getColumnPrefs?.();
   const dataKey = Array.from(head.classList).find((key) => key.endsWith('-ccptotal'));
-  if (prefs && dataKey) prefs[dataKey] ??= { dataKey };
+  if (!dataKey) return;
+  try {
+    const prefs = view?.tree?.props?.getColumnPrefs?.();
+    if (prefs && Object.isExtensible(prefs)) prefs[dataKey] ??= { dataKey };
+  } catch {
+    // Newer Zotero builds may hide this API. Let the native click proceed.
+  }
 }
 
 export function attachHeader(doc: Document, rootURI: string) {

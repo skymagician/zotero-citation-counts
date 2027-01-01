@@ -172,6 +172,14 @@ async function inspectColumns(win) {
   await clickHeader('title');
   const resized = resize(own.dataKey, 30);
   const unrelated = resize('firstCreator', 10);
+  const original = win.outerWidth;
+  win.resizeBy(240, 0);
+  await wait();
+  const wider = measure();
+  if (win.outerWidth === original) throw Error('Test window did not resize');
+  win.resizeBy(original - win.outerWidth, 0);
+  await wait();
+  const restored = measure();
   return {
     initial,
     both,
@@ -179,6 +187,8 @@ async function inspectColumns(win) {
     narrow,
     resized,
     unrelated,
+    wider,
+    restored,
     sorting: { descending, ascending, cleared, narrowSort, narrowAscending },
   };
 }

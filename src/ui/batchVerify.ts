@@ -1,21 +1,23 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+import { resultSelector } from '../providers/cnkiGrid.ts';
+import { viewerReader } from '../providers/rendered.ts';
 import { tr } from './locale.ts';
 
 // The list service and this window share Zotero's default session. Never
 // read cookies, credentials, form contents, or a third-party login page.
 export async function searchReady(viewer: any) {
-  const browser = viewer.document.querySelector('browser');
-  if (!browser) return false;
-  const uri = new URL(browser.currentURI.spec);
-  if (uri.origin !== 'https://kns.cnki.net' || !uri.pathname.startsWith('/kns8s/')) return false;
-  const current = browser.browsingContext.currentWindowGlobal;
-  const actor = current.getActor('PageData');
-  const title = await actor.sendQuery('title');
-  if (!title || /验证|登录|登入|captcha|login|安全检查|异常|访问受限/i.test(title)) return false;
-  const results = await actor.sendQuery('querySelectorMatches', {
-    selector: 'table.result-table-list tbody tr td.name, .no-result, .no-data, .no-result-box',
-  });
-  return !viewer.closed && current === browser.browsingContext.currentWindowGlobal && !!results;
+  try {
+    const { read } = viewerReader(viewer, (url) => {
+      const uri = new URL(url);
+      return uri.origin === 'https://kns.cnki.net' && uri.pathname.startsWith('/kns8s/');
+    });
+    const title = await read('title');
+    if (!title || /验证|登录|登入|captcha|login|安全检查|异常|访问受限/i.test(title)) return false;
+    return !!(await read('querySelectorMatches', { selector: resultSelector }));
+  } catch {
+    // While navigating, or if PageData is unavailable, leave Continue usable.
+    return false;
+  }
 }
 
 type Result = 'retry' | 'skip' | 'timeout' | 'cancel';
@@ -62,12 +64,8 @@ export function batchVerification(win: Window, cancelled: () => boolean) {
         await Zotero.Promise.delay(900);
         if (result || cancelled() || win.closed) break;
         if (viewer.closed) return 'retry';
-        try {
-          if (await Promise.race([searchReady(viewer), Zotero.Promise.delay(2500).then(() => false)]))
-            return result || 'retry';
-        } catch {
-          /* The search page may be navigating. */
-        }
+        if (await Promise.race([searchReady(viewer), Zotero.Promise.delay(2500).then(() => false)]))
+          return result || 'retry';
       }
       return cancelled() || win.closed ? 'cancel' : result || 'timeout';
     } finally {

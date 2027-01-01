@@ -124,8 +124,7 @@ test('a paused batch resumes from the interrupted item in its original library; 
   }
 });
 
-test('a 429 in the middle of a batch preserves the current key and the tail, then resumes without repeating the first entry', async () => {
-  const { run } = await import('../src/main.ts');
+async function runFixture() {
   const { parseHTML, DOMParser } = await import('linkedom');
   const win = parseHTML('<!doctype html><html><head></head><body></body></html>').window;
   const values = new Map<string, string>();
@@ -153,6 +152,39 @@ test('a 429 in the middle of a batch preserves the current key and the tail, the
     };
   };
   const items = ['ABCDEF23', 'ABCDEF24', 'ABCDEF25'].map(make);
+  const g: any = globalThis,
+    now = Date.now;
+  const savedTimeout = g.setTimeout;
+
+  const restore = () => {
+    Date.now = now;
+    g.setTimeout = savedTimeout;
+    for (const k of ['DOMParser', 'Services', 'Zotero', 'ChromeUtils']) delete g[k];
+  };
+  let t = now();
+  Date.now = () => (t += 5000);
+  Object.assign(g, {
+    DOMParser,
+    Services: {
+      prompt: { confirm: () => true, alert: (_: unknown, msg: string) => assert.fail(msg) },
+    },
+    Zotero: {
+      locale: 'zh-CN',
+      Prefs: {
+        set: (k: string, v: string) => values.set(k, v),
+        get: (k: string) => values.get(k) || false,
+      },
+      Libraries: { exists: () => true },
+      Items: { getByLibraryAndKeyAsync: (_: number, k: string) => items.find((d) => d.key === k) },
+    },
+  });
+  const ui = { document: win.document, setTimeout: () => 0 };
+
+  return { items, ui, values, restore, g };
+}
+test('a 429 in the middle of a batch preserves the current key and the tail, then resumes without repeating the first entry', async () => {
+  const { run } = await import('../src/main.ts');
+  const { items, ui, values, restore, g } = await runFixture();
   const calls: number[] = [];
   class HiddenBrowser {
     id = 0;
@@ -176,29 +208,8 @@ test('a 429 in the middle of a batch preserves the current key and the tail, the
     }
     destroy() {}
   }
-  const g: any = globalThis,
-    now = Date.now;
-  const savedTimeout = g.setTimeout;
   try {
-    let t = now();
-    Date.now = () => (t += 5000);
-    Object.assign(g, {
-      DOMParser,
-      ChromeUtils: { importESModule: () => ({ HiddenBrowser }) },
-      Services: {
-        prompt: { confirm: () => true, alert: (_: unknown, msg: string) => assert.fail(msg) },
-      },
-      Zotero: {
-        locale: 'zh-CN',
-        Prefs: {
-          set: (k: string, v: string) => values.set(k, v),
-          get: (k: string) => values.get(k) || false,
-        },
-        Libraries: { exists: () => true },
-        Items: { getByLibraryAndKeyAsync: (_: number, k: string) => items.find((d) => d.key === k) },
-      },
-    });
-    const ui = { document: win.document, setTimeout: () => 0 };
+    g.ChromeUtils = { importESModule: () => ({ HiddenBrowser }) };
     await run(ui, items as any, 'CNKI');
     const state = decode(values.get('extensions.citationplus.unfinished'));
     assert.equal(state?.cursor, 1);
@@ -210,8 +221,77 @@ test('a 429 in the middle of a batch preserves the current key and the tail, the
     assert.equal(values.get('extensions.citationplus.unfinished'), '');
     for (const i of items) assert.match(i.data.extra, new RegExp('Citation Count: ' + i.id));
   } finally {
-    Date.now = now;
-    g.setTimeout = savedTimeout;
-    for (const k of ['DOMParser', 'Services', 'Zotero', 'ChromeUtils']) delete g[k];
+    restore();
+  }
+});
+
+test('smart batches retain one unreadable CNKI record, update other sources, and retry just that key', async () => {
+  const { run } = await import('../src/main.ts');
+  const { items, ui, values, restore, g } = await runFixture();
+  const calls: string[] = [];
+  const old =
+    'Citation Count: 888\nCitation Source: CNKI\nCitation Updated: 2025-05-04\nOriginal Title: Example';
+  try {
+    for (const k of ['title', 'cnki', 'crossref', 'shareChinese'])
+      values.set('extensions.citationplus.' + k, 'true');
+    items[1].data.extra = old;
+    Object.assign(items[2].data, {
+      title: 'Network formation',
+      language: 'en',
+      url: '',
+      DOI: '10.1234/english',
+    });
+    g.Zotero.HTTP = {
+      request: async (method: string, url: string, opts: any) => {
+        if (method === 'POST') {
+          const titles = JSON.parse(new URLSearchParams(opts.body).get('QueryJson')!).QNode.QGroup[0]
+            .Items[0].Value;
+          const ids = [...titles.matchAll(/测试论文(\d+)/g)].map((x) => x[1]);
+          calls.push('CNKI ' + ids.join(','));
+          const rows = ids.map(
+            (id) =>
+              '<tr><td class="name">测试论文' +
+              id +
+              '</td><td class="author">白雪</td><td class="date">2022</td><td class="quote">' +
+              (id === '0' ? '0' : calls.length === 1 ? '' : '15') +
+              '</td></tr>'
+          );
+          return {
+            status: 200,
+            responseText:
+              '<html><body><table class="result-table-list"><tbody>' +
+              rows.join('') +
+              '</tbody></table></body></html>',
+          };
+        }
+        calls.push(decodeURIComponent(url));
+        return {
+          status: 200,
+          responseText: JSON.stringify({
+            message: {
+              DOI: '10.1234/english',
+              type: 'journal-article',
+              title: [items[2].data.title],
+              'is-referenced-by-count': 32,
+            },
+          }),
+        };
+      },
+    };
+    await run(ui, items as any, 'smart');
+    const key = 'extensions.citationplus.unfinished';
+    assert.deepEqual(decode(values.get(key))?.keys, [[1, items[1].key]]);
+    assert.match(items[0].data.extra, /Citation Count: 0/);
+    assert.equal(items[1].data.extra, old);
+    assert.match(items[2].data.extra, /Citation Count: 32/);
+    await run(ui, [], 'resume');
+    assert.equal(values.get(key), '');
+    assert.deepEqual(calls, ['CNKI 0,1', 'https://api.crossref.org/works/10.1234/english', 'CNKI 1']);
+    assert.match(
+      items[1].data.extra,
+      /^Citation Count: 15\nCitation Source: CNKI\nCitation Updated: .*\nOriginal Title: Example$/
+    );
+  } finally {
+    restore();
   }
 });

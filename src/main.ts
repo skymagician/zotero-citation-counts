@@ -3,7 +3,7 @@ import { sources, kinds, describe, keyValue, numberValue } from './core/model.ts
 import type { Item, Source, Candidate } from './core/model.ts';
 import { uniqueMatch } from './core/matcher.ts';
 import { network, parse } from './core/network.ts';
-import { lookup, validSource, order } from './core/query.ts';
+import { lookup, validSource, order, retryableCNKI } from './core/query.ts';
 import type { Settings, Mode } from './core/query.ts';
 import { attachHeader, citationColumns, detachHeader } from './ui/columns.ts';
 import { viewerPage, resumedPage } from './providers/rendered.ts';
@@ -142,6 +142,12 @@ async function importCrossref(win: any, items: Item[]) {
   if (!cancelled()) await preview(win, changes, items.length, 'Crossref', cancelled, requestStop);
 }
 
+// Projected Crossref DOI batches omit the edition. Fetch the full record
+// when an item has an edition, even if another item shares its DOI.
+function batchDOI(w: ReturnType<typeof describe>) {
+  return w.edition && (w.type === 'book' || w.type === 'bookSection') ? '' : w.doi;
+}
+
 async function update(win: any, items: Item[], mode: Mode, automatic: boolean, resumed = false) {
   const ctx = settings();
   const interactive = !automatic && (mode === 'CNKI' || mode === 'smart' || mode === 'choose');
@@ -154,7 +160,7 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
       batchMode
         ? undefined
         : verification(win, cancelled, requestStop, () => items[completed].getField('title')),
-      requestStop
+      batchMode && mode === 'smart' ? undefined : requestStop
     );
     if (
       (resumed || items.length > 1) &&
@@ -234,8 +240,9 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
           const dois = items
             .slice(completed, completed + block)
             .map(describe)
-            .filter((w) => w.doi && order(w, mode, ctx)[0] === 'Crossref')
-            .map((w) => w.doi);
+            .filter((w) => order(w, mode, ctx)[0] === 'Crossref')
+            .map(batchDOI)
+            .filter(Boolean);
           if (dois.length >= 2) batch = await crossrefBatch(dois, ctx.get);
         } catch (err: any) {
           if (err.message === 'throttle' || err.message === 'access') issues.add(err.message);
@@ -247,7 +254,8 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
         const work = describe(item);
         currentSource = order(work, mode, ctx)[0] || '';
         meter?.show(completed, matched, title, currentSource, deferredItems.length);
-        const cached = currentSource === 'Crossref' ? matchCrossrefDOI(work, batch) : undefined;
+        const cached =
+          currentSource === 'Crossref' && batchDOI(work) ? matchCrossrefDOI(work, batch) : undefined;
         const result = cached
           ? {
               entries: [{ source: cached.source, count: cached.count, date: day() }],
@@ -271,11 +279,7 @@ async function update(win: any, items: Item[], mode: Mode, automatic: boolean, r
           if (selected) entries = [{ source: selected.source, count: selected.count, date: day() }];
         }
         if (!entries.length) {
-          if (
-            checkpointAt &&
-            result.issues.some((x) => ['cnkiAccess', 'cnkiNetwork', 'cnkiThrottle'].includes(x))
-          )
-            deferredItems.push(completed);
+          if (checkpointAt && result.issues.some(retryableCNKI)) deferredItems.push(completed);
           for (const problem of result.issues) issues.add(problem);
         }
         if (entries.length && !cancelled()) {

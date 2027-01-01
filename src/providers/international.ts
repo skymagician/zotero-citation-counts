@@ -128,15 +128,57 @@ async function json(ctx: Lookup, source: Source, url: string, headers?: Record<s
     throw Error('response');
   }
 }
+// Crossref cannot project edition-number via select. Read complete records
+// for ISBN lookups and discard each page after extracting the candidates.
 async function isbnMatches(w: Work, ctx: Lookup): Promise<Candidate[]> {
+  try {
+    return await collectISBN(w, ctx);
+  } catch (err) {
+    if ((err as Error)?.message === 'cancel') throw err;
+    throw Error('isbnIncomplete');
+  }
+}
+async function collectISBN(w: Work, ctx: Lookup): Promise<Candidate[]> {
   const results = new Map<string, Candidate>();
-  for (const isbn of w.isbns.slice(0, 3)) {
-    const url = crossURL + '?filter=isbn:' + isbn + '&rows=100&select=' + crossFields;
-    const data = await json(ctx, 'Crossref', url);
-    for (const row of data?.message?.items || []) {
-      for (const c of fromCrossref(row)) {
-        if (c.type === w.type && c.isbns?.includes(isbn) && c.doi) results.set(c.doi, c);
+  const size = 100;
+  if (w.isbns.length > 3) throw Error('isbnIncomplete');
+  for (const isbn of w.isbns) {
+    const base = crossURL + '?filter=isbn:' + isbn + '&rows=' + size + '&cursor=';
+    let cursor = '*',
+      total: number | undefined;
+    const seen = new Set<string>();
+    const cursors = new Set<string>();
+    while (true) {
+      if (cursors.has(cursor) || cursors.size >= 100) throw Error('isbnIncomplete');
+      cursors.add(cursor);
+      const data = await json(ctx, 'Crossref', base + enc(cursor));
+      const page = data?.message;
+      const rows = page?.items;
+      const reported = page?.['total-results'];
+      if (
+        !Array.isArray(rows) ||
+        rows.length > size ||
+        !Number.isSafeInteger(reported) ||
+        reported < 0 ||
+        (total !== undefined && total !== reported)
+      )
+        throw Error('isbnIncomplete');
+      total = reported;
+      for (const row of rows) {
+        const doi = cleanDOI(row?.DOI);
+        if (!doi || seen.has(doi)) throw Error('isbnIncomplete');
+        seen.add(doi);
+        if (types[row.type] !== w.type) continue;
+        const [c] = fromCrossref(row);
+        if (!c || !c.isbns?.includes(isbn)) throw Error('isbnIncomplete');
+        const existing = results.get(doi);
+        if (existing && JSON.stringify(existing) !== JSON.stringify(c)) throw Error('isbnIncomplete');
+        results.set(doi, c);
       }
+      if (seen.size === reported) break;
+      cursor = page['next-cursor'];
+      if (!rows.length || seen.size > reported || typeof cursor !== 'string' || !cursor.trim())
+        throw Error('isbnIncomplete');
     }
   }
   return [...results.values()];
@@ -157,7 +199,11 @@ export async function crossref(w: Work, ctx: Lookup): Promise<Candidate[]> {
   const data = await json(
     ctx,
     'Crossref',
-    crossURL + '?query.title=' + enc(w.title) + '&rows=8&select=' + crossFields
+    crossURL +
+      '?query.title=' +
+      enc(w.title) +
+      '&rows=8' +
+      (w.type === 'book' || w.type === 'bookSection' ? '' : '&select=' + crossFields)
   );
   return (data?.message?.items || []).flatMap(fromCrossref);
 }
@@ -166,12 +212,9 @@ export async function openalex(w: Work, ctx: Lookup, useCrossref = true): Promis
   // Resolve an ISBN to one verified DOI first. An ISBN usually returns many chapters.
   let bridge: Candidate | undefined;
   if (useCrossref && !w.doi && w.isbns.length && ['book', 'bookSection'].includes(w.type)) {
-    try {
-      bridge = uniqueMatch(w, await isbnMatches(w, ctx));
-    } catch (error) {
-      // A separate Crossref failure should not disable OpenAlex title search.
-      if (!ctx.title || !w.title || (error as Error).message === 'cancel') throw error;
-    }
+    bridge = uniqueMatch(w, await isbnMatches(w, ctx));
+    // OpenAlex title results cannot independently substantiate the given ISBN.
+    if (!bridge) return [];
   }
   const doi = w.doi || bridge?.doi;
   if (doi) {
@@ -182,18 +225,28 @@ export async function openalex(w: Work, ctx: Lookup, useCrossref = true): Promis
       headers
     );
     if (data)
-      return fromAlex(data).map((c) =>
-        bridge && c.doi === doi
-          ? {
-              ...c,
-              isbns: bridge.isbns,
-              venue: bridge.venue,
-              edition: bridge.edition,
-              author: bridge.author,
-              year: bridge.year,
-            }
-          : c
-      );
+      return fromAlex(data)
+        .filter(
+          (c) =>
+            !bridge ||
+            (c.doi === doi &&
+              (!c.author || !bridge.author || normalize(c.author) === normalize(bridge.author)) &&
+              (!c.year ||
+                !bridge.year ||
+                Math.abs(Number(c.year) - Number(bridge.year)) <= (w.type === 'bookSection' ? 1 : 0)))
+        )
+        .map((c) =>
+          bridge && c.doi === doi
+            ? {
+                ...c,
+                isbns: bridge.isbns,
+                venue: bridge.venue,
+                edition: bridge.edition,
+                author: bridge.author,
+                year: bridge.year,
+              }
+            : c
+        );
   }
   if (!w.title || !ctx.title) return [];
   const url =

@@ -1,3 +1,4 @@
+import { parseGrid } from './cnkiGrid.ts';
 import { cleanDOI, numberValue, normalize } from '../core/model.ts';
 import type { Work, Candidate, Lookup } from '../core/model.ts';
 
@@ -90,17 +91,12 @@ export function linked(work: Work, c: Candidate) {
 }
 export function parseCNKI(doc: Document, w: Work): Candidate[] {
   if (gate(doc)) throw Error('access');
-  const rows: Candidate[] = [];
-  for (const tr of doc.querySelectorAll('table tbody tr')) {
-    const cell = (sel: string) => tr.querySelector(sel)?.textContent?.trim() || '';
-    const title = cell('td.name a, td.title a') || cell('td.name, td.title');
-    const count = numberValue(cell('td.quote, td.cited, td.cited-count'));
-    if (!title || count === undefined) continue;
-    const author = (cell('td.author a') || cell('td.author')).split(/[\s,;，；]+/)[0];
-    const year = cell('td.date, td.year').match(/\d{4}/)?.[0];
-    rows.push({ source: 'CNKI', title, count, author, year, venue: cell('td.source') });
-  }
-  return rows.length ? rows : detail(doc, w);
+  if (doc.querySelector('.wx-tit h1, h1.title, h1#title, meta[name="citation_title"]'))
+    return detail(doc, w);
+  const page = parseGrid(doc);
+  if (!page) throw Error('page');
+  if (page.missing.has(normalize(w.title))) throw Error('cnkiMetric');
+  return page.rows;
 }
 export async function cnki(work: Work, ctx: Lookup) {
   if (work.type === 'book' || work.type === 'bookSection') throw Error('bookAccess');

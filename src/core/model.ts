@@ -166,12 +166,13 @@ export function describe(item: Item): Work {
     author,
     year: field('date').match(/\b(?:1[5-9]|20)\d{2}\b/)?.[0] || '',
     venue:
-      field('bookTitle') ||
-      field('publicationTitle') ||
-      field('proceedingsTitle') ||
-      field('university') ||
-      field('publisher') ||
-      field('institution'),
+      item.itemType === 'bookSection'
+        ? field('bookTitle')
+        : field('publicationTitle') ||
+          field('proceedingsTitle') ||
+          field('university') ||
+          field('publisher') ||
+          field('institution'),
     edition: field('edition'),
     isbns: isbnList(field('ISBN') || keyValue(extra, 'ISBN')),
     doi,

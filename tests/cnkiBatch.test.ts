@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DOMParser, parseHTML } from 'linkedom';
-import { gridBatch, gridMatch, gridForm, gridRows, readReply } from '../src/providers/cnkiBatch.ts';
+import { gridMatch, parseGrid } from '../src/providers/cnkiGrid.ts';
+import { gridBatch, gridForm, readReply } from '../src/providers/cnkiBatch.ts';
 import { checkpoint, decode } from '../src/core/resume.ts';
 import { context, journal, parse } from './fixture.ts';
 import { lookup } from '../src/core/query.ts';
@@ -46,7 +47,7 @@ const options = {
 test('list responses use direct citation totals, distinct titles and author, including online-first and zero', () => {
   const w = paper(0),
     row = sample(w, '0');
-  const rows = readReply(
+  const { rows } = readReply(
     { status: 200, html: table(sample(w, '999', '其他人') + row + sample(paper(1), '23')) },
     parse
   );
@@ -54,14 +55,18 @@ test('list responses use direct citation totals, distinct titles and author, inc
   assert.equal(gridMatch(w, rows.concat(rows)), undefined);
   assert.equal(gridMatch({ ...w, venue: '其他刊物' }, rows), undefined);
   assert.equal(gridMatch({ ...w, year: '2017' }, rows), undefined);
-  assert.equal(gridRows(parse(table(sample(w, '')))).length, 0);
-  assert.equal(gridRows(parse(table(sample(w, '1,219'))))[0].count, 1219);
+  assert.equal(parseGrid(parse(table(sample(w, ''))))!.rows.length, 0);
+  assert.equal(parseGrid(parse(table(sample(w, '1,219'))))!.rows[0].count, 1219);
   assert.throws(() => readReply(denied, parse), /access/);
   assert.throws(
     () => readReply({ status: 200, html: '<head><title>安全验证</title></head>' }, parse),
     /access/
   );
-  assert.deepEqual(readReply({ status: 200, html: table('') }, parse), []);
+  assert.throws(() => readReply({ status: 200, html: table('') }, parse), /cnkiLayout/);
+  assert.deepEqual(
+    readReply({ status: 200, html: '<body><div class="no-result">未找到</div></body>' }, parse).rows,
+    []
+  );
   const form = new URLSearchParams(gridForm([{ ...w, title: "有'符号的标题" }]));
   assert.equal(form.get('pageSize'), '20');
   assert.ok(!form.toString().includes('CAPJ'));
@@ -144,6 +149,131 @@ test('renewed challenge and lengthy Retry-After keep pending work, never spam di
     assert.equal(prompts, throttled ? 0 : 1);
     assert.equal(calls, throttled ? 1 : 3);
   }
+});
+test('unreadable metrics never overwrite counts, including mixed pages with valid zeroes', async () => {
+  const all = [0, 1, 2, 3].map(paper);
+  const html = table(
+    sample(all[0], '0') +
+      sample(all[1], '') +
+      sample(all[2], '98').replace('class="quote"', 'class="downloads"') +
+      sample(all[3], '33').replace('</tr>', '<td class="cited">12</td></tr>')
+  );
+  let posted = 0,
+    international = 0;
+  const batchCNKI = gridBatch({
+    ...options,
+    upcoming: () => all.slice(1),
+    post: async () => {
+      posted++;
+      return { status: 200, html };
+    },
+  });
+  const ctx = {
+    ...context(async () => {
+      international++;
+      return '';
+    }),
+    shareChinese: true,
+    batchCNKI,
+  };
+  for (const [i, w] of all.entries()) {
+    const r = await lookup(w, 'smart', ctx, '2027-01-01', () => false);
+    assert.deepEqual(r.issues, i ? ['cnkiMetric'] : []);
+    assert.equal(r.entries[0]?.count, i ? undefined : 0);
+  }
+  assert.equal(posted, 1);
+  assert.equal(international, 0);
+});
+test('hidden prompts and empty-state templates cannot turn an unknown layout into a miss', () => {
+  const html =
+    '<body><script>if (empty) show("未找到")</script><div hidden class="no-result">暂无数据</div>' +
+    '<div aria-hidden="true"><div id="slideVerify">拖动拼图</div></div></body>';
+  assert.throws(() => readReply({ status: 200, html }, parse), /cnkiLayout/);
+  assert.throws(
+    () => readReply({ status: 200, html: html.replace('aria-hidden="true"', '') }, parse),
+    /access/
+  );
+});
+test('unsupported layouts stop CNKI after three failures and recover in a fresh batch', async () => {
+  let posted = 0,
+    prompts = 0;
+  const broken = gridBatch({
+    ...options,
+    verify: async () => {
+      prompts++;
+      return 'retry';
+    },
+    post: async ([w]) => {
+      posted++;
+      return { status: 200, html: table(sample(w, '99').replace('class="quote"', 'class="downloads"')) };
+    },
+  });
+  for (let i = 0; i < 8; i++) await assert.rejects(broken(paper(i)), /cnkiLayout/);
+  assert.equal(posted, 3);
+  assert.equal(prompts, 0);
+  const retry = gridBatch({ ...options, post: async (works) => reply(works) });
+  assert.equal((await retry(paper(7)))[0]?.count, 7);
+});
+test('mismatched CNKI identifiers and duplicate matches are not ordinary misses', async () => {
+  const w = paper(1);
+  const row = sample(w, '20');
+  for (const html of [table(row.replace('<a>', '<a data-filename="OTHER">')), table(row + row)]) {
+    const find = gridBatch({ ...options, post: async () => ({ status: 200, html }) });
+    await assert.rejects(find(w), /ambiguous/);
+  }
+});
+test('confirmed misses can still use the configured international fallback', async () => {
+  const batchCNKI = gridBatch({
+    ...options,
+    post: async () => ({ status: 200, html: '<body><div class="no-data">未找到</div></body>' }),
+  });
+  const w = paper(1);
+  const ctx = context(async () =>
+    JSON.stringify({
+      results: [
+        {
+          type: 'article',
+          display_name: w.title,
+          cited_by_count: 24,
+          publication_year: 2022,
+          authorships: [{ author: { display_name: w.author } }],
+        },
+      ],
+    })
+  );
+  const r = await lookup(
+    w,
+    'smart',
+    { ...ctx, batchCNKI, shareChinese: true },
+    '2027-01-01',
+    () => false
+  );
+  assert.deepEqual(r.entries, [{ source: 'OpenAlex', count: 24, date: '2027-01-01' }]);
+});
+test('search verification does not read a redirected document or continue after navigation', async () => {
+  const spec = 'https://kns.cnki.net/kns8s/defaultresult/index';
+  let reads = 0;
+  const page = {
+    documentURI: { spec: 'https://example.com/' },
+    getActor: () => ({
+      sendQuery: () => {
+        reads++;
+        browser.currentURI.spec = 'https://example.com/';
+        return '检索结果';
+      },
+    }),
+  };
+  const browser = { currentURI: { spec }, browsingContext: { currentWindowGlobal: page } };
+  const viewer = { document: { querySelector: () => browser } };
+  assert.equal(await searchReady(viewer), false);
+  assert.equal(reads, 0);
+  page.documentURI.spec = spec;
+  assert.equal(await searchReady(viewer), false);
+  assert.equal(reads, 1);
+  assert.equal(
+    await searchReady({ document: { querySelector: () => ({ currentURI: { spec } }) } }),
+    false
+  );
 });
 test('checkpoints include only the failed items and yet-to-run tail', () => {
   let raw = '';

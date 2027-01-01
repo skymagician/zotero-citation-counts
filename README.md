@@ -15,7 +15,7 @@ Look up citation counts for articles, books and individual chapters in **Zotero*
 3. Select one or more items, right-click and choose **Update citation counts → Smart update**. For a first try, pick an article with a DOI or a book with an ISBN.
 4. Hover over `@` to see **Cited by**. If the column is hidden, right-click a column header and enable **Cited by**.
 
-**Compatibility** — Zotero 10 and 11 desktop. Tested on macOS with Zotero 11.0.1 Beta in English and Chinese. Zotero 10, Windows and Linux have yet to be tested.
+**Compatibility** — Zotero 10 and 11 desktop. Tested on macOS with Zotero 10.0.12 and Zotero 11.0.1 Beta in English and Chinese. Windows and Linux have yet to be tested.
 
 ### Read and sort counts
 
@@ -39,11 +39,11 @@ Open **Settings → Citation Counts Plus** to choose preferred sources, enable t
 
 | Item type | How the plugin checks a match |
 | --- | --- |
-| Book | Uses a DOI, ISBN or title and author. Checks ISBN-10 digits and converts valid numbers to ISBN-13. |
+| Book | Uses a DOI, a matching title and ISBN, or title and author with publication details. Checks ISBN-10 digits and converts valid numbers to ISBN-13. |
 | Book chapter | Uses a chapter DOI or checks the chapter title, author and book title against results for the ISBN. A whole-book count stays with the book. |
 | Journal article, conference paper, thesis, preprint or report | Uses a DOI, arXiv ID, CNKI identifier or a combination of title, author, year and publication details, depending on the index. |
 
-- **Crossref** groups up to 40 DOIs per request when it is the first source. Book lookups check up to three ISBNs per item and the first 100 results per ISBN.
+- **Crossref** groups up to 40 DOIs per request when it is the first source. Books and chapters with a saved edition use the full DOI record. ISBN lookups check all pages for up to three ISBNs per item, with a limit of 100 pages of 100 records per ISBN. If a search exceeds these limits, a page is missing or editions conflict, the existing count stays in place.
 - **OpenAlex** can use Crossref, when enabled, to find a matching DOI from an ISBN.
 - **Semantic Scholar** and **INSPIRE-HEP** work primarily with DOI and arXiv identifiers.
 - **CNKI** supports background searches for Chinese papers and table imports for papers and books.
@@ -56,6 +56,7 @@ Select the items and choose **Update citation counts → CNKI** or **Smart updat
 
 - **Verification.** If CNKI asks you to sign in or verify, the plugin opens at most one verification window per manual batch. Complete the prompt there. The batch continues when results appear. **Continue** or closing the window retries the request. **Skip CNKI** skips the remaining CNKI lookups in this batch. Automatic checks never open verification windows.
 - **Rate limits.** The plugin retries once if the server asks it to wait up to 90 seconds. A longer wait, another rate limit, a second verification request or a two-minute verification timeout leaves affected items pending. Other eligible work can continue.
+- **Missing counts.** A blank, unreadable or contradictory count leaves the item pending and preserves its old value. An explicit zero is valid. After three consecutive unreadable single search pages, the plugin stops querying CNKI for this batch. Smart update can still try other enabled indexes when a normal CNKI search finds no match.
 - **Resume.** Choose **Update citation counts → Resume interrupted batch…** to retry deferred and unfinished items, even after restarting Zotero. For manual CNKI and Smart batches involving CNKI, the plugin records the mode, library IDs, item keys and position in local preferences. It clears the checkpoint on completion and asks before replacing a pending batch.
 
 ### Check one item or a Chinese book
@@ -80,7 +81,7 @@ Title,ISBN,Citations
 The Atlas of Coastal Cities,9780306406157,95
 ```
 
-Rows match by DOI, book ISBN or title with first author and year. The importer skips ambiguous matches, invalid counts and incomplete rows. It never creates new items or applies a book total to a chapter.
+Rows match by DOI, book title and ISBN, or title with first author and year. The importer skips ambiguous matches, invalid counts and incomplete rows. It never creates new items or applies a book total to a chapter.
 
 **Crossref JSON.** Choose **Import Crossref JSON…** and open a trusted array of works or a response containing `message.items`. An existing DOI must match. For items without a DOI, the plugin checks titles and supporting author, publication or ISBN data.
 
@@ -128,6 +129,8 @@ npm run build
 ```
 
 The XPI is written to `dist/`. The desktop tests use isolated profiles and data directories on macOS.
+
+Set `ZOTERO_BIN` to the Zotero executable to test another installation. Run `CCP_NATURAL_SORT=false npm run test:columns` to repeat the column checks with natural sorting disabled.
 
 | Command | Coverage |
 | --- | --- |

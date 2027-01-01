@@ -145,22 +145,45 @@ export function renderedPage(html: string, bodyText: string, url: string) {
   return { html, ready: hasCounters(doc) };
 }
 
-export async function viewerPage(viewer: any) {
-  const browser = viewer.document.querySelector('browser');
-  if (!browser || !resultURL(browser.currentURI.spec)) throw Error('access');
-  const current = browser.browsingContext.currentWindowGlobal;
+// Centralize the optional Zotero viewer API. Never query a document outside
+// the expected page, including redirects that happen between two reads.
+export function viewerReader(viewer: any, allowed?: (url: string) => boolean) {
+  const browser = viewer?.document?.querySelector('browser');
+  const current = browser?.browsingContext?.currentWindowGlobal;
+  const spec = browser?.currentURI?.spec;
   const uri =
     current?.documentURI?.spec ||
-    (typeof current?.documentURI === 'string' ? current.documentURI : browser.currentURI.spec);
-  if (!resultURL(uri)) throw Error('access');
-  const actor = current.getActor('PageData');
-  const [html, body] = await Promise.all([actor.sendQuery('documentHTML'), actor.sendQuery('bodyText')]);
-  if (
-    viewer.closed ||
-    current !== browser.browsingContext.currentWindowGlobal ||
-    !resultURL(browser.currentURI.spec)
-  )
-    throw Error('access');
+    (typeof current?.documentURI === 'string' ? current.documentURI : spec);
+  const check = () => {
+    if (
+      !current ||
+      viewer.closed ||
+      !spec ||
+      browser.currentURI?.spec !== spec ||
+      browser.browsingContext?.currentWindowGlobal !== current ||
+      !resultURL(spec) ||
+      !resultURL(uri) ||
+      (allowed && (!allowed(spec) || !allowed(uri)))
+    )
+      throw Error('access');
+  };
+  check();
+  const actor = current.getActor?.('PageData');
+  if (typeof actor?.sendQuery !== 'function') throw Error('cnkiLayout');
+  return {
+    uri,
+    async read(name: string, args?: { selector: string }) {
+      check();
+      const result = await actor.sendQuery(name, args);
+      check();
+      return result;
+    },
+  };
+}
+
+export async function viewerPage(viewer: any) {
+  const { uri, read } = viewerReader(viewer);
+  const [html, body] = await Promise.all([read('documentHTML'), read('bodyText')]);
   return renderedPage(html, body, uri);
 }
 

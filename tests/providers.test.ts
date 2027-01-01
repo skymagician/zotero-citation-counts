@@ -26,7 +26,7 @@ const crChapter = {
   published: { 'date-parts': [[2008, 12, 24]] },
   'is-referenced-by-count': 9,
 };
-const crossJSON = JSON.stringify({ message: { items: [crChapter, crBook] } });
+const crossJSON = JSON.stringify({ message: { 'total-results': 2, items: [crChapter, crBook] } });
 test('Crossref ISBN results with chapter first resolve to book or chapter as appropriate', async () => {
   const ctx = context(async () => crossJSON);
   const result = await lookup(book, 'Crossref', ctx, now, active);
@@ -42,6 +42,148 @@ test('Crossref ISBN results with chapter first resolve to book or chapter as app
     (await lookup({ ...section, title: 'Some other chapter' }, 'Crossref', ctx, now, active)).entries,
     []
   );
+});
+const isbnPage = (items: unknown[], total = items.length, next?: string) =>
+  JSON.stringify({ message: { items, 'total-results': total, 'next-cursor': next } });
+test('ISBN matches consider late hits and late ambiguity, including an opaque cursor', async () => {
+  const chapters = Array.from({ length: 100 }, (_, i) => ({ ...crChapter, DOI: DOI + '_' + i }));
+  for (const duplicate of [false, true]) {
+    const cursors: string[] = [];
+    const ctx = context(async (_s, url) => {
+      const params = new URL(url).searchParams;
+      cursors.push(params.get('cursor')!);
+      if (params.has('select')) return '';
+      if (cursors.length === 1)
+        return isbnPage(duplicate ? [...chapters.slice(1), crBook] : chapters, 101, 'a+b/==');
+      return isbnPage([{ ...crBook, DOI: DOI + '-late', 'is-referenced-by-count': 125 }], 101);
+    });
+    const r = await lookup(book, 'Crossref', ctx, now, active);
+    assert.deepEqual(cursors, ['*', 'a+b/==']);
+    assert.equal(r.entries[0]?.count, duplicate ? undefined : 125);
+    assert.equal(r.candidates.length, duplicate ? 2 : 0);
+  }
+});
+test('never authorize an ISBN match from incomplete, inconsistent or cancelled pages', async () => {
+  for (const failure of [
+    'no cursor',
+    'loop',
+    'inconsistent',
+    'duplicate',
+    'network',
+    'cancel',
+    'missing count',
+    'empty',
+  ]) {
+    let calls = 0;
+    const ctx = context(async () => {
+      if (++calls === 1)
+        return isbnPage(
+          [crBook],
+          2,
+          failure === 'no cursor' ? undefined : failure === 'loop' ? '*' : 'next'
+        );
+      if (failure === 'network' || failure === 'cancel') throw Error(failure);
+      if (failure === 'inconsistent') return isbnPage([crChapter], 3);
+      if (failure === 'duplicate') return isbnPage([crBook], 2);
+      if (failure === 'missing count')
+        return isbnPage([{ ...crBook, DOI: DOI + '-2', 'is-referenced-by-count': null }], 2);
+      return isbnPage([], 2);
+    });
+    ctx.preferred = 'Crossref';
+    const r = await lookup(book, 'smart', ctx, now, active);
+    assert.deepEqual(r.entries, [], failure);
+    assert.deepEqual(r.issues, [failure === 'cancel' ? 'cancel' : 'isbnIncomplete'], failure);
+    assert.equal(calls, ['no cursor', 'loop'].includes(failure) ? 1 : 2);
+  }
+});
+test('shared ISBN requires a title, matching edition and identifiable chapter author and parent', async () => {
+  const ctx = context(async () => isbnPage([{ ...crBook, 'edition-number': '2nd ed.' }, crChapter]));
+  const noTitle = await lookup({ ...book, title: '' }, 'Crossref', ctx, now, active);
+  assert.deepEqual(noTitle.entries, []);
+  assert.equal(noTitle.candidates[0]?.doi, DOI);
+  assert.equal(
+    (await lookup({ ...book, edition: '第2版' }, 'Crossref', ctx, now, active)).entries[0]?.count,
+    199
+  );
+  assert.deepEqual((await lookup({ ...book, edition: '3' }, 'Crossref', ctx, now, active)).entries, []);
+  const chapter = {
+    ...book,
+    type: 'bookSection' as const,
+    title: crChapter.title[0],
+    venue: book.title,
+    year: '2008',
+  };
+  for (const change of [
+    { author: '' },
+    { venue: '' },
+    { venue: 'Different volume' },
+    { author: 'Other' },
+    { year: '2010' },
+  ]) {
+    assert.deepEqual(
+      (await lookup({ ...chapter, ...change }, 'Crossref', ctx, now, active)).entries,
+      []
+    );
+  }
+  const direct = await lookup(
+    { ...chapter, doi: crChapter.DOI, author: '' },
+    'Crossref',
+    context(async () => JSON.stringify({ message: crChapter })),
+    now,
+    active
+  );
+  assert.equal(direct.entries[0]?.count, 9);
+});
+test('the same DOI across print and electronic ISBNs is one work', async () => {
+  const isbns = [...book.isbns, '9780306406157'];
+  const r = await lookup(
+    { ...book, isbns },
+    'Crossref',
+    context(async () => isbnPage([{ ...crBook, ISBN: isbns }])),
+    now,
+    active
+  );
+  assert.equal(r.entries[0]?.count, 199);
+});
+test('a conflicting edition on a DOI is not rescued by a sparse record in another index', async () => {
+  const sources: string[] = [];
+  const ctx = context(async (source) => {
+    sources.push(source);
+    return JSON.stringify(
+      source === 'Crossref'
+        ? { message: { ...crBook, 'edition-number': '1' } }
+        : {
+            doi: DOI,
+            type: 'book',
+            display_name: book.title,
+            cited_by_count: 999,
+          }
+    );
+  });
+  ctx.preferred = 'Crossref';
+  const r = await lookup({ ...book, doi: DOI }, 'smart', ctx, now, active);
+  assert.deepEqual(r.entries, []);
+  assert.deepEqual(sources, ['Crossref']);
+});
+test('OpenAlex cannot contradict its Crossref ISBN bridge', async () => {
+  for (const change of [
+    { doi: '10.1000/wrong' },
+    { publication_year: 2011 },
+    { authorships: [{ author: { display_name: 'Other' } }] },
+  ]) {
+    const ctx = context(async (source) =>
+      source === 'Crossref'
+        ? crossJSON
+        : JSON.stringify({
+            display_name: book.title,
+            type: 'book',
+            doi: DOI,
+            cited_by_count: 80,
+            ...change,
+          })
+    );
+    assert.deepEqual((await lookup(book, 'OpenAlex', ctx, now, active)).entries, []);
+  }
 });
 test('OpenAlex uses the DOI of the verified book and preserves true zeros', async () => {
   const calls: string[] = [];
